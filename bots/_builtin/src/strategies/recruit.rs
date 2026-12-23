@@ -1,7 +1,4 @@
-use bot_abi::Turn;
-use game_core::{Command, Kind, Order, Placement, Terrain, Unit};
-
-use crate::{Info, Strategy, field::*, grid::*};
+use wargame_sdk::*;
 
 /// 新兵：隨機但一定合法的部署與命令。
 pub struct Recruit;

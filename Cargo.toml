@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["bots/_builtin", "crates/bot-abi", "crates/bot-host", "crates/game-core", "crates/game-wasm", "crates/league-cli"]
+exclude = ["sdk/rust/template"]
+members = ["bots/_builtin", "crates/bot-abi", "crates/bot-host", "crates/game-core", "crates/game-wasm", "crates/league-cli", "sdk/rust"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +13,10 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
+
+# 第三方套件（主要是 Wasmtime）不最佳化時，載入一支指揮官要好幾秒。
+[profile.dev.package."*"]
+opt-level = 2
 
 # 只加快測試；溢位檢查與除錯斷言維持開啟。
 [profile.test]

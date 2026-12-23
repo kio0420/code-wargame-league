@@ -6,11 +6,12 @@ publish.workspace = true
 description = "五個內建對手，編譯成和玩家相同的 WASM 指揮官"
 
 [dependencies]
-bot-abi = { path = "../../crates/bot-abi" }
-game-core = { path = "../../crates/game-core" }
+wargame-sdk = { path = "../../sdk/rust" }
 
 # 編譯成 WASM 時不需要沙箱。
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+bot-abi = { path = "../../crates/bot-abi" }
+game-core = { path = "../../crates/game-core" }
 bot-host = { path = "../../crates/bot-host" }
 
 [[example]]

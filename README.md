@@ -2,8 +2,11 @@
 
 寫一支「指揮官程式」，讓它在六角格地圖上和別人的程式對戰。平台不含任何 AI 或 LLM。
 
-目前進度：M0 通過試玩驗收。M1 完成 T05（指揮官介面與沙箱）與 T06（五個內建對手），下一步是 T07 的官方 SDK。
+目前進度：M0 通過試玩驗收。M1 完成 T05（指揮官介面與沙箱）、T06（五個內建對手）與 T07（官方 SDK），下一步是 T08 的惡意指揮官測試。
 
+**想參賽？從 [十分鐘寫出第一支指揮官](sdk/README.md) 開始。**
+
+- [sdk/README.md](sdk/README.md)：新手教學與 SDK 工具表
 - [SPEC.md](SPEC.md)：專案規格
 - [docs/RULES.md](docs/RULES.md)：目前的遊戲規則
 - [docs/ABI.md](docs/ABI.md)：指揮官程式的介面
@@ -25,14 +28,14 @@ cd apps/web && npm ci && npm run dev
 cargo run --example battles
 ```
 
-讓兩個指揮官在本機對戰（官方 SDK 在 T07 加入，目前要照 ABI 文件自行編譯）：
+讓兩個指揮官在本機對戰：
 
 ```bash
-cargo run --release -p league-cli -- run 紅方.wasm 藍方.wasm --seed 1
+cargo wargame run 紅方.wasm 藍方.wasm --seed 1
 ```
 
 也可以直接和內建對手打，由弱到強是新兵、衝鋒、斷糧、烏龜、參謀：
 
 ```bash
-cargo run --release -p league-cli -- run builtin:staff builtin:turtle
+cargo wargame run builtin:staff builtin:turtle
 ```

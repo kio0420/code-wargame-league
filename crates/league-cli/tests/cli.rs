@@ -155,3 +155,14 @@ fn compile_bombs_are_stopped() {
     );
     assert!(begun.elapsed() < Duration::from_secs(20));
 }
+
+#[test]
+fn project_names_cannot_leave_the_bots_folder() {
+    for name in ["../evil", "a/b", "a\\b", "..", "", "-x", "_builtin", "中文"] {
+        for command in ["new", "build"] {
+            let output = wargame(&[command, name]);
+            assert!(!output.status.success(), "{command} {name}");
+            assert!(text(&output.stderr).contains("不是有效的 GitHub 帳號"));
+        }
+    }
+}

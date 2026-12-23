@@ -41,6 +41,25 @@ jobs:
           cargo run -q --locked --example battles > example.txt
           diff docs/example-battles.txt example.txt
 
+  sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdk/assemblyscript/package-lock.json
+      - run: rustup toolchain install
+      - run: npm ci --ignore-scripts
+        working-directory: sdk/assemblyscript
+      - name: 確認兩種 SDK 結果相同，而且範本可用
+        run: npm test
+        working-directory: sdk/assemblyscript
+
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -1,7 +1,4 @@
-use bot_abi::Turn;
-use game_core::{Command, EnemyView, Hex, Kind, Order, Placement, Strike, Terrain, Unit, damage};
-
-use crate::{Info, Strategy, field::*, grid::*};
+use wargame_sdk::*;
 
 /// 斷糧：快速部隊繞到後方奪城、占住補給線，主力守住前線，等敵軍斷糧後再打。
 pub struct Raider;

@@ -1,0 +1,11 @@
+{
+  "name": "wargame-sdk-assemblyscript",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/sdk.mjs"
+  },
+  "devDependencies": {
+    "assemblyscript": "0.28.21"
+  }
+}

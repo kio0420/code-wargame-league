@@ -1,18 +1,25 @@
-//! 策略共用的一回合工具：已知資訊、下令，以及避免友軍互相擋路。
 use bot_abi::Turn;
 use game_core::{
-    Command, Cover, EnemyView, Hex, Kind, Order, Placement, Strike, Terrain, Unit, Works, damage,
-    supply_area,
+    Command, Cover, EnemyView, Hex, Kind, Order, Placement, Side, Strike, Terrain, Unit, Works,
+    damage, supply_area,
 };
 
 use crate::{Info, grid::*};
 
+/// 影響力傳到多遠。距離越遠越弱，到這個距離時歸零。
+pub const INFLUENCE_RANGE: u32 = 6;
+
+/// 一回合的工作台：已知資訊、分析工具，以及下令。
+///
+/// 每個單位先呼叫 [`Field::begin`]，再用 `attack`、`advance`、`give` 其中一個下令。
+/// 先下令的友軍要停在哪裡，後面的單位尋路時會自動避開。
 pub struct Field<'a> {
     pub info: &'a Info,
     pub turn: &'a Turn,
     works: Grid<Works>,
     /// 各兵種進入每一格的成本。
     enter: [Grid<u8>; 5],
+    /// 目前看得到的敵軍所在的格子。
     pub enemies: Grid<bool>,
     /// 已決定停在這裡的友軍。
     settled: Grid<bool>,
@@ -45,10 +52,12 @@ impl<'a> Field<'a> {
         }
     }
 
+    /// 已知有橋。
     pub fn bridge(&self, h: Hex) -> bool {
         self.works.get(h).is_some_and(|w| w.bridge)
     }
 
+    /// 已知的工事等級。
     pub fn fort(&self, h: Hex) -> u8 {
         self.works.get(h).map_or(0, |w| w.fort)
     }
@@ -94,6 +103,7 @@ impl<'a> Field<'a> {
         Paths::search(self.enter(u.kind), u.pos, limit, &closed)
     }
 
+    /// 某兵種進入每一格的成本；255 代表不能進入。
     pub fn enter(&self, kind: Kind) -> &Grid<u8> {
         &self.enter[kind as usize]
     }
@@ -108,6 +118,7 @@ impl<'a> Field<'a> {
         self.undecided.set(u.pos, false);
     }
 
+    /// 直接下令。命令是否合法由平台判斷。
     pub fn give(&mut self, u: &Unit, command: Command) {
         let stop = match &command {
             Command::Move(path) => path.last().copied().unwrap_or(u.pos),
@@ -121,6 +132,7 @@ impl<'a> Field<'a> {
         });
     }
 
+    /// 取得所有命令，作為這回合的回傳值。
     pub fn finish(self) -> Vec<Order> {
         self.orders
     }
@@ -168,26 +180,79 @@ impl<'a> Field<'a> {
         }
     }
 
+    /// 築工事；已經到達上限時待命。
     pub fn dig_in(&mut self, u: &Unit) {
         let can = self.fort(u.pos) < u.kind.max_fort() && self.terrain(u.pos) != Terrain::River;
         self.give(u, if can { Command::Fortify } else { Command::Hold });
     }
 
-    /// 依已知資訊估計敵方的補給範圍；`blockers` 是假設我方占住的格子。
-    pub fn enemy_supply(&self, blockers: impl Iterator<Item = Hex>) -> Grid<bool> {
+    /// 目前看得到的格子。
+    pub fn visible(&self) -> Grid<bool> {
         let mut grid = Grid::new(&self.info.map, false);
-        for h in self.enemy_supply_cells(blockers) {
-            grid.set(h, true);
+        for u in &self.turn.units {
+            grid.within(u.pos, u.kind.sight(), |cell, _| *cell = true);
         }
         grid
     }
 
-    pub fn enemy_supply_cells(&self, blockers: impl Iterator<Item = Hex>) -> Vec<Hex> {
-        let foe = Some(self.info.me.enemy());
-        let sources = self.turn.cities.iter().filter(|c| c.owner == foe);
-        let bridge = |h| self.bridge(h);
-        supply_area(&self.info.map, sources.map(|c| c.pos), blockers, bridge)
+    /// 己方影響力：每個單位的戰力，隨距離遞減後相加。
+    pub fn own_influence(&self) -> Grid<u32> {
+        self.influence(self.turn.units.iter().map(|u| (u.pos, power(u.kind, u.hp))))
     }
+
+    /// 看得到的敵軍的影響力。
+    pub fn enemy_influence(&self) -> Grid<u32> {
+        self.influence(
+            self.turn
+                .enemies
+                .iter()
+                .map(|e| (e.pos, power(e.kind, e.hp))),
+        )
+    }
+
+    /// 由任意的位置與戰力計算影響力，例如加入你記得的敵軍。
+    pub fn influence(&self, sources: impl Iterator<Item = (Hex, u32)>) -> Grid<u32> {
+        let mut grid = Grid::new(&self.info.map, 0);
+        for (at, power) in sources {
+            grid.within(at, INFLUENCE_RANGE - 1, |cell, far| {
+                *cell += power * (INFLUENCE_RANGE - far) / INFLUENCE_RANGE;
+            });
+        }
+        grid
+    }
+
+    /// 依已知資訊估計己方的補給範圍。迷霧中的敵軍可能讓實際範圍更小。
+    pub fn own_supply(&self) -> Grid<bool> {
+        let enemies = self.turn.enemies.iter().map(|e| e.pos);
+        self.grid(self.supply(self.info.me, enemies))
+    }
+
+    fn supply(&self, side: Side, blockers: impl Iterator<Item = Hex>) -> Vec<Hex> {
+        let owned = self.turn.cities.iter().filter(|c| c.owner == Some(side));
+        let bridge = |h| self.bridge(h);
+        supply_area(&self.info.map, owned.map(|c| c.pos), blockers, bridge)
+    }
+
+    fn grid(&self, cells: Vec<Hex>) -> Grid<bool> {
+        let mut grid = Grid::new(&self.info.map, false);
+        cells.into_iter().for_each(|h| grid.set(h, true));
+        grid
+    }
+
+    /// 依已知資訊估計敵方的補給範圍；`blockers` 是假設我方占住的格子。
+    pub fn enemy_supply(&self, blockers: impl Iterator<Item = Hex>) -> Grid<bool> {
+        self.grid(self.enemy_supply_cells(blockers))
+    }
+
+    /// 同 `enemy_supply`，但只列出格子；要反覆比較很多種情況時比較省。
+    pub fn enemy_supply_cells(&self, blockers: impl Iterator<Item = Hex>) -> Vec<Hex> {
+        self.supply(self.info.me.enemy(), blockers)
+    }
+}
+
+/// 單位的戰力：攻擊力 × 100，依剩餘生命折減。
+pub fn power(kind: Kind, hp: u32) -> u32 {
+    kind.attack() * hp * 100 / kind.max_hp()
 }
 
 /// 可部署的格子，依離總部的遠近排列；同距離時靠近敵方的優先。
@@ -202,12 +267,17 @@ pub fn deploy_zone(info: &Info) -> Vec<Hex> {
     zone
 }
 
-/// 第一個單位放在總部，其餘依序往外排。
+/// 依兵種清單部署：第一個單位放在總部，其餘依序往外排。超出預算的部分會捨去。
 pub fn deploy(info: &Info, force: &[Kind]) -> Vec<Placement> {
-    let cells = deploy_zone(info);
-    force
-        .iter()
-        .zip(cells)
+    let mut left = info.budget;
+    let affordable = force.iter().take_while(|k| {
+        let cost = k.cost();
+        let ok = cost <= left;
+        left = left.saturating_sub(cost);
+        ok
+    });
+    affordable
+        .zip(deploy_zone(info))
         .map(|(&kind, pos)| Placement { kind, pos })
         .collect()
 }

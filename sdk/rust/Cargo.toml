@@ -1,0 +1,22 @@
+[package]
+name = "wargame-sdk"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "用 Rust 寫指揮官所需的一切：介面、尋路、視野、補給與影響力地圖"
+
+[dependencies]
+bot-abi = { path = "../../crates/bot-abi" }
+game-core = { path = "../../crates/game-core" }
+
+# 與 AssemblyScript SDK 比對用，見 sdk/assemblyscript/test/。
+[[example]]
+name = "conformance"
+crate-type = ["cdylib"]
+
+# WASM 匯出需要 `#[unsafe(no_mangle)]`，所以不沿用 workspace 的 forbid。
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

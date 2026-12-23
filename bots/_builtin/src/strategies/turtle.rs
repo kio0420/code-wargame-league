@@ -1,7 +1,4 @@
-use bot_abi::Turn;
-use game_core::{Hex, Kind, Order, Placement, Terrain, Unit};
-
-use crate::{Info, Strategy, field::*, grid::*};
+use wargame_sdk::*;
 
 /// 烏龜：以總部為核心，守住附近的城市與要道，築工事固守，只打送上門的敵軍。
 pub struct Turtle {

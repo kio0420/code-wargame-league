@@ -10,14 +10,17 @@ pub struct Info {
     pub enemy_home: Hex,
     pub budget: u32,
     pub deploy_radius: u32,
+    /// 這場專用的隨機種子；每回合另有 `Turn::seed`。
     pub seed: u64,
 }
 
+/// 你的指揮官。同一場從頭到尾是同一個值，可以用欄位記住歷史。
 pub trait Strategy {
     /// 建立策略並決定部署。
     fn deploy(info: &Info) -> (Self, Vec<Placement>)
     where
         Self: Sized;
+    /// 每回合呼叫一次。沒有命令的單位會待命。
     fn turn(&mut self, info: &Info, turn: &Turn) -> Vec<Order>;
 }
 
@@ -127,6 +130,24 @@ fn map_of(init: &Init) -> Map {
         text.push('\n');
     }
     Map::parse(&text).expect("平台給的地圖")
+}
+
+/// 直接接收位元組的指揮官。WASM 與原生測試使用同一段程式。
+pub trait Bytes {
+    fn init(&mut self, input: &[u8]) -> Vec<u8>;
+    fn turn(&mut self, input: &[u8]) -> Vec<u8>;
+}
+
+impl<S: Strategy> Bytes for Option<Commander<S>> {
+    fn init(&mut self, input: &[u8]) -> Vec<u8> {
+        let (commander, output) = Commander::init(input);
+        *self = Some(commander);
+        output
+    }
+
+    fn turn(&mut self, input: &[u8]) -> Vec<u8> {
+        self.as_mut().expect("先呼叫 init").turn(input)
+    }
 }
 
 /// 匯出 `docs/ABI.md` 規定的函式。

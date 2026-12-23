@@ -1,6 +1,7 @@
 //! `wargame`：檢查指揮官、在本機對戰、查看二進位訊息。
 mod json;
 mod precheck;
+mod project;
 
 use std::{fs, path::PathBuf, process::ExitCode};
 
@@ -9,6 +10,12 @@ use game_core::{Game, Map, Side};
 
 const HELP: &str = "\
 用法：
+  wargame new <GitHub 帳號> [--lang rust|ts]
+      在 bots/ 裡建立可以直接編譯的範本，預設是 Rust。
+
+  wargame build <GitHub 帳號>
+      編譯成 bot.wasm，並更新 manifest.toml 的雜湊。
+
   wargame check <bot.wasm>
       檢查指揮官能不能參賽。
 
@@ -75,6 +82,9 @@ fn main() -> ExitCode {
 fn run(args: Vec<String>) -> Result<(), String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
+        ["new", name] => project::create(name, "rust"),
+        ["new", name, "--lang", language] => project::create(name, language),
+        ["build", name] => project::build(name),
         ["check", path] => {
             let wasm = read(path)?;
             precheck::check(path)?;

@@ -1,7 +1,4 @@
-use bot_abi::Turn;
-use game_core::{Command, EnemyView, Hex, Kind, Order, Placement, Strike, Unit, damage};
-
-use crate::{Info, Strategy, field::*, grid::*};
+use wargame_sdk::*;
 
 /// 參謀：以影響力地圖估計各處的敵我實力，再對每個單位的所有走法評分，
 /// 並重複幾輪，讓單位配合彼此的決定。
@@ -184,9 +181,10 @@ fn decide(field: &Field, enemies: &[EnemyView]) -> (Vec<Hex>, Vec<Choice>) {
 impl Plan<'_> {
     fn measure(&mut self) {
         let field = self.field;
+        self.pressure = field.influence(self.enemies.iter().map(|e| (e.pos, power(e.kind, e.hp))));
         let map = &field.info.map;
         for e in self.enemies {
-            let power = e.kind.attack() * e.hp * 100 / e.kind.max_hp();
+            let power = power(e.kind, e.hp);
             // 近戰單位這回合移動，下回合才能打；砲兵與已相鄰者可以立刻打。
             let limit = if e.kind.is_ranged() {
                 0
@@ -207,11 +205,6 @@ impl Plan<'_> {
             for (h, reached) in hit.iter() {
                 if reached {
                     self.threat.set(h, self.threat.get(h).unwrap_or(0) + power);
-                }
-                let far = h.distance(e.pos);
-                if far < 6 {
-                    let old = self.pressure.get(h).unwrap_or(0);
-                    self.pressure.set(h, old + power * (6 - far) / 6);
                 }
             }
         }

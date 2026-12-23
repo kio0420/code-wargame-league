@@ -1,5 +1,6 @@
 use game_core::{DIRECTIONS, Hex, Kind, Map};
 
+/// 相鄰的六格，可能在地圖外。
 pub fn neighbors(h: Hex) -> impl Iterator<Item = Hex> {
     DIRECTIONS.into_iter().map(move |(dq, dr)| Hex {
         q: h.q + dq,
@@ -48,6 +49,22 @@ impl<T: Copy> Grid<T> {
         }
     }
 
+    /// 對距離 `center` 不超過 `radius` 的每一格執行 `f(值, 距離)`。
+    pub fn within(&mut self, center: Hex, radius: u32, mut f: impl FnMut(&mut T, u32)) {
+        let reach = radius as i16;
+        for dr in -reach..=reach {
+            for dq in (-reach).max(-dr - reach)..=reach.min(-dr + reach) {
+                let at = Hex {
+                    q: center.q + dq,
+                    r: center.r + dr,
+                };
+                if let Some(i) = self.index(at) {
+                    f(&mut self.cells[i], at.distance(center));
+                }
+            }
+        }
+    }
+
     /// 由左到右、由上到下的所有格子。
     pub fn iter(&self) -> impl Iterator<Item = (Hex, T)> {
         (0..self.height).flat_map(move |row| {
@@ -64,7 +81,7 @@ const WALL: u8 = u8::MAX;
 const FAR: u32 = u32::MAX;
 
 /// 某兵種進入每一格的成本，整回合共用。
-pub fn entry_costs(map: &Map, kind: Kind, bridge: impl Fn(Hex) -> bool) -> Grid<u8> {
+pub(crate) fn entry_costs(map: &Map, kind: Kind, bridge: impl Fn(Hex) -> bool) -> Grid<u8> {
     let mut grid = Grid::new(map, WALL);
     for (h, _) in Grid::new(map, ()).iter() {
         let cost = map.terrain(h).and_then(|t| kind.move_cost(t, bridge(h)));

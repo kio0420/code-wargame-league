@@ -1,7 +1,4 @@
-use bot_abi::Turn;
-use game_core::{Kind, Order, Placement};
-
-use crate::{Info, Strategy, field::*};
+use wargame_sdk::*;
 
 /// 衝鋒：以裝甲為主，全軍直取敵方總部，擋路的就打。不留守軍，也不管城市與補給。
 pub struct Charge;
