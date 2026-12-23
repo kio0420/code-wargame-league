@@ -1,0 +1,9 @@
+[package]
+name = "game-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "程式兵推聯賽的純規則引擎：不讀檔、不連網、不用浮點數"
+
+[lints]
+workspace = true
