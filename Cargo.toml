@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/game-core"]
+members = ["crates/game-core", "crates/game-wasm"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,3 +16,7 @@ all = { level = "deny", priority = -1 }
 # 只加快測試；溢位檢查與除錯斷言維持開啟。
 [profile.test]
 opt-level = 2
+
+[profile.release]
+lto = true
+codegen-units = 1

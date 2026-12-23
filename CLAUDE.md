@@ -16,4 +16,6 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 cargo run -q --example battles > docs/example-battles.txt   # 規則改變後更新範例
+UPDATE_HASHES=1 cargo test -p game-wasm   # 規則或練習對手改變後更新雜湊紀錄
+cd apps/web && npm run build && npm test && npm run e2e
 ```

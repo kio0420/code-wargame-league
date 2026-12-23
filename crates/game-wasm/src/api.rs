@@ -1,0 +1,536 @@
+//! JSON 請求與回應。玩家固定是紅方；回應只包含玩家看得到的資訊，對戰結束後才公開全圖。
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use game_core::*;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::path::Paths;
+use crate::practice;
+
+const ME: Side = Side::Red;
+
+/// 介面使用（欄, 列）。
+type Cell = [i16; 2];
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum Request {
+    Rules,
+    Map {
+        map: String,
+    },
+    New {
+        map: String,
+        force: Vec<PlacementDto>,
+        seed: u32,
+    },
+    Reach {
+        unit: u16,
+    },
+    Forecast {
+        unit: u16,
+        at: Cell,
+    },
+    Step {
+        orders: Vec<OrderDto>,
+    },
+    /// 練習對手自己打自己，只回傳每回合的狀態雜湊，用來比對平台。
+    Autoplay {
+        map: String,
+        seed: u32,
+    },
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum KindDto {
+    Infantry,
+    Armor,
+    Artillery,
+    Recon,
+    Engineer,
+}
+
+impl From<Kind> for KindDto {
+    fn from(k: Kind) -> Self {
+        match k {
+            Kind::Infantry => KindDto::Infantry,
+            Kind::Armor => KindDto::Armor,
+            Kind::Artillery => KindDto::Artillery,
+            Kind::Recon => KindDto::Recon,
+            Kind::Engineer => KindDto::Engineer,
+        }
+    }
+}
+
+impl From<KindDto> for Kind {
+    fn from(k: KindDto) -> Self {
+        match k {
+            KindDto::Infantry => Kind::Infantry,
+            KindDto::Armor => Kind::Armor,
+            KindDto::Artillery => Kind::Artillery,
+            KindDto::Recon => Kind::Recon,
+            KindDto::Engineer => Kind::Engineer,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct PlacementDto {
+    kind: KindDto,
+    at: Cell,
+}
+
+#[derive(Deserialize)]
+struct OrderDto {
+    unit: u16,
+    #[serde(flatten)]
+    command: CommandDto,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum CommandDto {
+    Hold,
+    Move { path: Vec<Cell> },
+    Attack { at: Cell },
+    Fortify,
+    BuildBridge { at: Cell },
+}
+
+#[derive(Default)]
+pub struct Session {
+    game: Option<Game>,
+}
+
+impl Session {
+    /// 一律回傳 JSON：成功為 `{"ok": …}`，失敗為 `{"error": "…"}`。
+    pub fn call(&mut self, request: &[u8]) -> String {
+        let reply = serde_json::from_slice(request)
+            .map_err(|e| format!("看不懂的請求：{e}"))
+            .and_then(|r| self.handle(r));
+        match reply {
+            Ok(value) => json!({ "ok": value }),
+            Err(message) => json!({ "error": message }),
+        }
+        .to_string()
+    }
+
+    fn handle(&mut self, request: Request) -> Result<Value, String> {
+        match request {
+            Request::Rules => Ok(rules()),
+            Request::Map { map } => Ok(describe_map(&parse_map(&map)?)),
+            Request::New { map, force, seed } => {
+                let map = parse_map(&map)?;
+                let red: Vec<Placement> = force
+                    .iter()
+                    .map(|p| {
+                        let pos = hex(p.at);
+                        let kind = p.kind.into();
+                        Placement { kind, pos }
+                    })
+                    .collect();
+                if red.is_empty() {
+                    return Err("至少要部署一個單位".into());
+                }
+                let blue = practice::deploy(&map, ME.enemy());
+                let game = Game::new(map, [&red, &blue], u64::from(seed)).map_err(setup_error)?;
+                let state = state(&game);
+                self.game = Some(game);
+                Ok(json!({ "state": state }))
+            }
+            Request::Reach { unit } => {
+                let game = self.game()?;
+                let view = game.observe(ME);
+                let me = own(&view, unit)?;
+                Ok(json!(reach(game, &view, me)))
+            }
+            Request::Forecast { unit, at } => {
+                let game = self.game()?;
+                Ok(forecast(game, unit, hex(at))?)
+            }
+            Request::Step { orders } => {
+                let game = self.game.as_mut().ok_or(NO_GAME)?;
+                let red: Vec<Order> = orders.into_iter().map(order).collect();
+                let blue = practice::orders(game.map(), ME.enemy(), &game.observe(ME.enemy()));
+                let before = game.clone();
+                let events = game
+                    .step([&red, &blue])
+                    .map_err(|GameOver| "這場已經結束")?;
+                let events: Vec<Value> = events
+                    .iter()
+                    .filter_map(|e| report(&before, game, e))
+                    .collect();
+                Ok(json!({ "state": state(game), "events": events }))
+            }
+            Request::Autoplay { map, seed } => {
+                let map = parse_map(&map)?;
+                let forces = Side::ALL.map(|s| practice::deploy(&map, s));
+                let mut game = Game::new(map, [&forces[0], &forces[1]], u64::from(seed))
+                    .map_err(setup_error)?;
+                let mut hashes = vec![format!("{:016x}", game.state_hash())];
+                while game.outcome().is_none() {
+                    let o = Side::ALL.map(|s| practice::orders(game.map(), s, &game.observe(s)));
+                    game.step([&o[0], &o[1]]).expect("迴圈條件已確認未結束");
+                    hashes.push(format!("{:016x}", game.state_hash()));
+                }
+                Ok(json!({ "hashes": hashes, "outcome": game.outcome().map(outcome) }))
+            }
+        }
+    }
+
+    fn game(&self) -> Result<&Game, String> {
+        self.game.as_ref().ok_or_else(|| NO_GAME.into())
+    }
+}
+
+const NO_GAME: &str = "還沒有開始對戰";
+
+fn cell(h: Hex) -> Cell {
+    [h.q + h.r / 2, h.r]
+}
+
+/// 任何數字都能轉換；超出範圍的座標由引擎判定為不合法。
+fn hex([col, row]: Cell) -> Hex {
+    Hex {
+        q: col.saturating_sub(row / 2),
+        r: row,
+    }
+}
+
+fn order(o: OrderDto) -> Order {
+    let command = match o.command {
+        CommandDto::Hold => Command::Hold,
+        CommandDto::Move { path } => Command::Move(path.into_iter().map(hex).collect()),
+        CommandDto::Attack { at } => Command::Attack(hex(at)),
+        CommandDto::Fortify => Command::Fortify,
+        CommandDto::BuildBridge { at } => Command::BuildBridge(hex(at)),
+    };
+    Order {
+        unit: o.unit,
+        command,
+    }
+}
+
+fn side(s: Side) -> &'static str {
+    match s {
+        Side::Red => "red",
+        Side::Blue => "blue",
+    }
+}
+
+fn terrain(t: Terrain) -> &'static str {
+    match t {
+        Terrain::Plain => "plain",
+        Terrain::Forest => "forest",
+        Terrain::Mountain => "mountain",
+        Terrain::River => "river",
+        Terrain::Road => "road",
+        Terrain::City => "city",
+    }
+}
+
+const TERRAINS: [Terrain; 6] = [
+    Terrain::Plain,
+    Terrain::Road,
+    Terrain::Forest,
+    Terrain::Mountain,
+    Terrain::City,
+    Terrain::River,
+];
+
+fn outcome(o: Outcome) -> Value {
+    match o {
+        Outcome::Headquarters(s) => json!({ "winner": side(s), "by": "headquarters" }),
+        Outcome::Score(s) => json!({ "winner": side(s), "by": "score" }),
+        Outcome::Draw => json!({ "winner": null, "by": "draw" }),
+    }
+}
+
+fn parse_map(text: &str) -> Result<Map, String> {
+    Map::parse(text).map_err(|e| format!("地圖格式錯誤：{e:?}"))
+}
+
+fn setup_error(e: SetupError) -> String {
+    match e {
+        SetupError::OverBudget(_) => "超出預算".into(),
+        SetupError::OutsideDeployZone(_) => "有單位在部署區外".into(),
+        SetupError::Overlap(_) => "有兩個單位放在同一格".into(),
+        SetupError::Impassable(_) => "有單位放在不能通行的格子".into(),
+        SetupError::TooManyUnits(_) => "單位太多".into(),
+    }
+}
+
+/// 介面需要的數值都由引擎提供，網頁不另外抄一份。
+fn rules() -> Value {
+    let kinds: Vec<Value> = Kind::ALL
+        .into_iter()
+        .map(|k| {
+            let by_terrain = |f: &dyn Fn(Terrain) -> Option<u32>| -> BTreeMap<_, _> {
+                TERRAINS.iter().map(|&t| (terrain(t), f(t))).collect()
+            };
+            json!({
+                "kind": KindDto::from(k),
+                "hp": k.max_hp(),
+                "attack": k.attack(),
+                "defense": k.defense(),
+                "movement": k.movement(),
+                "points": k.move_points(),
+                "sight": k.sight(),
+                "range": k.range(),
+                "cost": k.cost(),
+                "max_fort": k.max_fort(),
+                "move_cost": by_terrain(&|t| k.move_cost(t, true)),
+                "guard": by_terrain(&|t| Some(k.terrain_guard(t))),
+            })
+        })
+        .collect();
+    json!({
+        "engine": ENGINE_VERSION,
+        "budget": BUDGET,
+        "max_turns": MAX_TURNS,
+        "city_points": CITY_POINTS,
+        "hq_hold": HQ_HOLD_TURNS,
+        "weakened_after": WEAKENED_AFTER,
+        "weakened_attack": WEAKENED_ATTACK,
+        "starve_after": STARVE_AFTER,
+        "starve_percent": STARVE_PERCENT,
+        "kinds": kinds,
+    })
+}
+
+fn describe_map(map: &Map) -> Value {
+    let tiles: Vec<&str> = (0..map.height())
+        .flat_map(|r| (0..map.width()).map(move |c| Hex::from_offset(c, r)))
+        .map(|h| terrain(map.terrain(h).expect("在地圖內")))
+        .collect();
+    let suggested: Vec<PlacementDto> = practice::deploy(map, ME)
+        .into_iter()
+        .map(|p| PlacementDto {
+            kind: p.kind.into(),
+            at: cell(p.pos),
+        })
+        .collect();
+    json!({
+        "width": map.width(),
+        "height": map.height(),
+        "terrain": tiles,
+        "hq": Side::ALL.map(|s| cell(map.hq(s))),
+        "zone": practice::deploy_zone(map, ME).into_iter().map(cell).collect::<Vec<_>>(),
+        "suggested": suggested,
+    })
+}
+
+fn unit_json(u: &Unit) -> Value {
+    json!({
+        "id": u.id,
+        "kind": KindDto::from(u.kind),
+        "hp": u.hp,
+        "at": cell(u.pos),
+        "blocked": u.blocked,
+        "cut": u.cut_turns,
+    })
+}
+
+fn state(game: &Game) -> Value {
+    let map = game.map();
+    let view = game.observe(ME);
+    let over = game.outcome().is_some();
+    let visible: Vec<Cell> = (0..map.height())
+        .flat_map(|r| (0..map.width()).map(move |c| Hex::from_offset(c, r)))
+        .filter(|&h| over || game.is_visible(ME, h))
+        .map(cell)
+        .collect();
+    let bridges: BTreeSet<Hex> = view
+        .works
+        .iter()
+        .filter(|w| w.last_known.bridge)
+        .map(|w| w.pos)
+        .collect();
+    let supply = supply_area(
+        map,
+        view.cities
+            .iter()
+            .filter(|c| c.last_known_owner == Some(ME))
+            .map(|c| c.pos),
+        view.enemies.iter().map(|e| e.pos),
+        |h| bridges.contains(&h),
+    );
+    let enemies: Vec<Value> = game
+        .living(ME.enemy())
+        .filter(|u| over || view.enemies.iter().any(|e| e.id == u.id))
+        .map(|u| {
+            // 不透露敵軍的補給與受阻狀態。
+            json!({ "id": u.id, "kind": KindDto::from(u.kind), "hp": u.hp, "at": cell(u.pos) })
+        })
+        .collect();
+    json!({
+        "turn": game.turns_played(),
+        "scores": view.scores,
+        "units": view.units.iter().map(unit_json).collect::<Vec<_>>(),
+        "enemies": enemies,
+        "cities": view.cities.iter().map(|c| {
+            let owner = if over { game.city_owner(c.pos) } else { c.last_known_owner };
+            json!({ "at": cell(c.pos), "owner": owner.map(side), "visible": over || c.visible })
+        }).collect::<Vec<_>>(),
+        "works": view.works.iter().map(|w| json!({
+            "at": cell(w.pos), "fort": w.last_known.fort, "bridge": w.last_known.bridge,
+        })).collect::<Vec<_>>(),
+        "visible": visible,
+        "supply": supply.into_iter().map(cell).collect::<Vec<_>>(),
+        "outcome": game.outcome().map(outcome),
+        "hash": format!("{:016x}", game.state_hash()),
+    })
+}
+
+fn own(view: &Observation, unit: u16) -> Result<&Unit, String> {
+    view.units
+        .iter()
+        .find(|u| u.id == unit)
+        .ok_or_else(|| "找不到這個單位".into())
+}
+
+#[derive(Serialize)]
+struct Reach {
+    at: Cell,
+    path: Vec<Cell>,
+    cost: u32,
+    /// 只能穿過友軍抵達；友軍沒有離開時會被擋下。
+    crowded: bool,
+}
+
+fn reach(game: &Game, view: &Observation, me: &Unit) -> Vec<Reach> {
+    let bridges: BTreeSet<Hex> = view
+        .works
+        .iter()
+        .filter(|w| w.last_known.bridge)
+        .map(|w| w.pos)
+        .collect();
+    let friends: BTreeSet<Hex> = view.units.iter().map(|u| u.pos).collect();
+    let enemies: BTreeSet<Hex> = view.enemies.iter().map(|e| e.pos).collect();
+    let search = |avoid_friends: bool| {
+        Paths::search(
+            game.map(),
+            me.kind,
+            me.pos,
+            me.kind.move_points(),
+            |h| bridges.contains(&h),
+            |h| enemies.contains(&h) || (avoid_friends && friends.contains(&h)),
+        )
+    };
+    let (clear, any) = (search(true), search(false));
+    any.destinations()
+        .map(|to| {
+            let crowded = clear.cost(to).is_none();
+            let paths = if crowded { &any } else { &clear };
+            Reach {
+                at: cell(to),
+                path: paths.to(to).into_iter().map(cell).collect(),
+                cost: paths.cost(to).expect("來自同一次搜尋"),
+                crowded,
+            }
+        })
+        .collect()
+}
+
+/// 預估傷害範圍。看不到敵軍時為 `null`。
+fn forecast(game: &Game, unit: u16, at: Hex) -> Result<Value, String> {
+    let view = game.observe(ME);
+    let me = own(&view, unit)?;
+    let Some(target) = view.enemies.iter().find(|e| e.pos == at) else {
+        return Ok(Value::Null);
+    };
+    let strike = Strike {
+        kind: me.kind,
+        hp: me.hp,
+        weakened: me.cut_turns >= WEAKENED_AFTER,
+    };
+    let cover = Cover {
+        kind: target.kind,
+        terrain: game.map().terrain(at).expect("敵軍在地圖內"),
+        fort: game.works(at).fort,
+    };
+    let [min, max] = [ROLL_MIN, ROLL_MAX].map(|r| damage(strike, cover, r));
+    Ok(json!({ "min": min, "max": max, "hp": target.hp }))
+}
+
+/// 把引擎事件轉成玩家能知道的版本；完全看不到的事件回傳 `None`。
+fn report(before: &Game, after: &Game, event: &Event) -> Option<Value> {
+    let seen = |h: Hex| before.is_visible(ME, h) || after.is_visible(ME, h);
+    let mine = |u: UnitRef| u.side == ME;
+    let kind = |u: UnitRef| KindDto::from(before.units(u.side)[usize::from(u.id)].kind);
+    let name = |u: UnitRef| json!({ "side": side(u.side), "id": u.id, "kind": kind(u) });
+    let place = |u: UnitRef| after.units(u.side)[usize::from(u.id)].pos;
+    let known = |u: UnitRef| mine(u) || seen(place(u));
+    Some(match event {
+        Event::InvalidOrder { unit, reason } if mine(*unit) => {
+            json!({ "type": "invalid", "unit": unit.id, "reason": format!("{reason:?}") })
+        }
+        Event::Damaged {
+            attacker,
+            target,
+            amount,
+        } if known(*attacker) || known(*target) => {
+            let shown = known(*attacker);
+            json!({
+                "type": "damaged",
+                "attacker": shown.then(|| name(*attacker)),
+                "from": shown.then(|| cell(place(*attacker))),
+                "ranged": before.units(attacker.side)[usize::from(attacker.id)].kind.is_ranged(),
+                "target": name(*target),
+                // 遠程在移動前結算，近戰在移動後結算。
+                "at": cell(if before.units(attacker.side)[usize::from(attacker.id)].kind.is_ranged() {
+                    before.units(target.side)[usize::from(target.id)].pos
+                } else {
+                    place(*target)
+                }),
+                "amount": amount,
+            })
+        }
+        Event::Missed { attacker, at } if known(*attacker) => {
+            json!({
+                "type": "missed", "attacker": name(*attacker), "at": cell(*at),
+                "from": cell(place(*attacker)),
+                "ranged": before.units(attacker.side)[usize::from(attacker.id)].kind.is_ranged(),
+            })
+        }
+        Event::Destroyed { unit, at } if mine(*unit) || seen(*at) => {
+            json!({ "type": "destroyed", "unit": name(*unit), "at": cell(*at) })
+        }
+        Event::Moved { unit, from, path } => {
+            // 敵軍只顯示看得到的路段；`null` 保留小步的時間點。
+            let steps: Vec<Option<Cell>> = std::iter::once(from)
+                .chain(path)
+                .map(|&h| (mine(*unit) || seen(h)).then(|| cell(h)))
+                .collect();
+            if steps.iter().all(Option::is_none) {
+                return None;
+            }
+            json!({ "type": "moved", "unit": name(*unit), "steps": steps })
+        }
+        Event::Blocked { unit, wanted } if mine(*unit) => {
+            json!({ "type": "blocked", "unit": name(*unit), "at": cell(*wanted) })
+        }
+        Event::CityCaptured { city, by } if *by == ME || seen(*city) => {
+            json!({ "type": "captured", "by": side(*by), "at": cell(*city) })
+        }
+        Event::Fortified { unit, at, level } if mine(*unit) || seen(*at) => {
+            json!({ "type": "fortified", "unit": name(*unit), "at": cell(*at), "level": level })
+        }
+        Event::BridgeBuilt { unit, at } if mine(*unit) || seen(*at) => {
+            json!({ "type": "bridge", "unit": name(*unit), "at": cell(*at) })
+        }
+        Event::SupplyLost { unit } if mine(*unit) => {
+            json!({ "type": "supply_lost", "unit": name(*unit) })
+        }
+        Event::SupplyRestored { unit } if mine(*unit) => {
+            json!({ "type": "supply_restored", "unit": name(*unit) })
+        }
+        Event::Starved { unit, amount } if mine(*unit) => {
+            json!({ "type": "starved", "unit": name(*unit), "amount": amount })
+        }
+        _ => return None,
+    })
+}

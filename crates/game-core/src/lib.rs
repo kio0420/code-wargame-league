@@ -27,7 +27,7 @@ pub use unit::{Kind, Placement, Side, Unit, UnitRef};
 pub use view::{CityView, EnemyView, Observation, WorksView};
 pub use works::{
     ENGINEER_FORT_LEVEL, FORT_LEVEL, STARVE_AFTER, STARVE_PERCENT, SUPPLY_RANGE, WEAKENED_AFTER,
-    WEAKENED_ATTACK, Works, fort_guard, supply_cost,
+    WEAKENED_ATTACK, Works, fort_guard, supply_area, supply_cost,
 };
 
 /// 規則版本。任何會改變對戰結果的修改都必須提升。

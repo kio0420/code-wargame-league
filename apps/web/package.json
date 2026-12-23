@@ -1,0 +1,24 @@
+{
+  "name": "code-wargame-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "wasm": "cargo build --release --locked -p game-wasm --target wasm32-unknown-unknown",
+    "dev": "npm run wasm && vite",
+    "build": "npm run wasm && tsc --noEmit && vite build && node scripts/single-file.mjs",
+    "test": "node --test tests/wasm-hash.mjs",
+    "e2e": "node tests/play.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "playwright": "1.63.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.5"
+  }
+}

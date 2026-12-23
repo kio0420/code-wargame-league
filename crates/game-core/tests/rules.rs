@@ -357,6 +357,7 @@ fn shipped_maps_are_symmetric_and_connected() {
     for text in [
         include_str!("../../../maps/crossing.txt"),
         include_str!("../../../maps/skirmish.txt"),
+        include_str!("../../../maps/valley.txt"),
     ] {
         let map = Map::parse(text).unwrap();
         assert!(map.is_symmetric());

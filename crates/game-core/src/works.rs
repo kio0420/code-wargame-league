@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 
 use crate::game::Game;
 use crate::hex::{DIRECTIONS, Hex};
-use crate::map::Terrain;
+use crate::map::{Map, Terrain};
 use crate::unit::{Kind, Side};
 
 /// 一般單位能築到的工事等級；工兵可到 `ENGINEER_FORT_LEVEL`。
@@ -53,48 +53,67 @@ impl Game {
     /// 目前能得到補給的所有格子。來源是己方控制的城市（含總部）；
     /// 補給線不能經過敵軍所在的格子。
     pub fn supply_area(&self, side: Side) -> Vec<Hex> {
-        let map = self.map();
-        // 每格目前已知的最低成本；敵軍所在的格子設為 0，永遠不會被改善。
-        let mut best = alloc::vec![SUPPLY_RANGE + 1; map.size()];
-        for enemy in self.living(side.enemy()) {
-            best[map.index(enemy.pos).expect("單位在地圖內")] = 0;
-        }
-        // 成本很小，每個成本一個桶子就是最短路徑。
-        let mut buckets = alloc::vec![Vec::new(); SUPPLY_RANGE as usize + 1];
-        for &city in map.cities() {
-            let i = map.index(city).expect("城市在地圖內");
-            if best[i] > 0 && self.city_owner(city) == Some(side) {
-                best[i] = 0;
-                buckets[0].push((city, i));
-            }
-        }
-        let mut area = Vec::new();
-        for spent in 0..=SUPPLY_RANGE {
-            for (at, i) in core::mem::take(&mut buckets[spent as usize]) {
-                if best[i] < spent {
-                    continue; // 後來找到更短的路，已經處理過。
-                }
-                area.push(at);
-                for (dq, dr) in DIRECTIONS {
-                    let next = Hex {
-                        q: at.q + dq,
-                        r: at.r + dr,
-                    };
-                    let Some(j) = map.index(next) else { continue };
-                    if best[j] <= spent {
-                        continue;
-                    }
-                    let terrain = map.terrain_at(j);
-                    let bridge = terrain == Terrain::River && self.works(next).bridge;
-                    if let Some(cost) = supply_cost(terrain, bridge)
-                        && spent + cost < best[j]
-                    {
-                        best[j] = spent + cost;
-                        buckets[best[j] as usize].push((next, j));
-                    }
-                }
-            }
-        }
-        area
+        supply_area(
+            self.map(),
+            self.map()
+                .cities()
+                .iter()
+                .copied()
+                .filter(|&c| self.city_owner(c) == Some(side)),
+            self.living(side.enemy()).map(|u| u.pos),
+            |at| self.works(at).bridge,
+        )
     }
+}
+
+/// 由補給來源、敵軍位置與橋樑計算補給範圍。
+/// 指揮官與介面可以用自己看得到的資訊呼叫，得到不含迷霧情報的估計。
+pub fn supply_area(
+    map: &Map,
+    sources: impl Iterator<Item = Hex>,
+    enemies: impl Iterator<Item = Hex>,
+    bridge: impl Fn(Hex) -> bool,
+) -> Vec<Hex> {
+    // 每格目前已知的最低成本；敵軍所在的格子設為 0，永遠不會被改善。
+    let mut best = alloc::vec![SUPPLY_RANGE + 1; map.size()];
+    for i in enemies.filter_map(|at| map.index(at)) {
+        best[i] = 0;
+    }
+    // 成本很小，每個成本一個桶子就是最短路徑。
+    let mut buckets = alloc::vec![Vec::new(); SUPPLY_RANGE as usize + 1];
+    for source in sources {
+        let Some(i) = map.index(source) else { continue };
+        if best[i] > 0 {
+            best[i] = 0;
+            buckets[0].push((source, i));
+        }
+    }
+    let mut area = Vec::new();
+    for spent in 0..=SUPPLY_RANGE {
+        for (at, i) in core::mem::take(&mut buckets[spent as usize]) {
+            if best[i] < spent {
+                continue; // 後來找到更短的路，已經處理過。
+            }
+            area.push(at);
+            for (dq, dr) in DIRECTIONS {
+                let next = Hex {
+                    q: at.q + dq,
+                    r: at.r + dr,
+                };
+                let Some(j) = map.index(next) else { continue };
+                if best[j] <= spent {
+                    continue;
+                }
+                let terrain = map.terrain_at(j);
+                let bridged = terrain == Terrain::River && bridge(next);
+                if let Some(cost) = supply_cost(terrain, bridged)
+                    && spent + cost < best[j]
+                {
+                    best[j] = spent + cost;
+                    buckets[best[j] as usize].push((next, j));
+                }
+            }
+        }
+    }
+    area
 }
