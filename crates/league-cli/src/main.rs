@@ -1,0 +1,213 @@
+//! `wargame`：檢查指揮官、在本機對戰、查看二進位訊息。
+mod json;
+mod precheck;
+
+use std::{fs, path::PathBuf, process::ExitCode};
+
+use bot_host::{Commander, INIT_FUEL, MatchRecord, PlayError, Sandbox, TURN_FUEL, play};
+use game_core::{Game, Map, Side};
+
+const HELP: &str = "\
+用法：
+  wargame check <bot.wasm>
+      檢查指揮官能不能參賽。
+
+  wargame run <紅方.wasm> <藍方.wasm> [--map 地圖檔] [--seed 數字] [--json] [--dump 資料夾]
+      讓兩個指揮官打一場。
+      --map   預設是內建的河谷地圖
+      --seed  預設是 1，相同種子的結果必定相同
+      --json  輸出完整紀錄，包含每回合命令、fuel 與狀態雜湊
+      --dump  把每回合送給指揮官的輸入與收到的命令存成檔案，供除錯使用
+
+  wargame decode <檔案>
+      把一則二進位訊息轉成 JSON，例如 --dump 存下的檔案。
+";
+
+const VALLEY: &str = include_str!("../../../maps/valley.txt");
+
+fn main() -> ExitCode {
+    // 指揮官與主程式共用堆疊；Windows 主執行緒的堆疊較小，改在足夠大的執行緒執行。
+    let worker = std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| run(std::env::args().skip(1).collect()));
+    match worker.map(|w| w.join()) {
+        Ok(Ok(Ok(()))) => ExitCode::SUCCESS,
+        Ok(Ok(Err(why))) => {
+            eprintln!("錯誤：{why}");
+            ExitCode::FAILURE
+        }
+        _ => ExitCode::FAILURE,
+    }
+}
+
+fn run(args: Vec<String>) -> Result<(), String> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args[..] {
+        ["check", path] => {
+            let wasm = read(path)?;
+            precheck::check(path)?;
+            println!("檢查通過：{} 位元組", wasm.len());
+            Ok(())
+        }
+        // 由 `precheck` 在獨立程序裡呼叫。
+        [precheck::WORKER, path] => precheck::worker(&read(path)?),
+        ["decode", path] => {
+            let value = json::message(&read(path)?)?;
+            println!("{}", json::pretty(&value));
+            Ok(())
+        }
+        ["run", ref rest @ ..] => fight(&Options::parse(rest)?),
+        [] | ["help" | "--help" | "-h"] => {
+            print!("{HELP}");
+            Ok(())
+        }
+        _ => Err(format!("看不懂的指令\n\n{HELP}")),
+    }
+}
+
+struct Options<'a> {
+    bots: [&'a str; 2],
+    map: Option<&'a str>,
+    seed: u64,
+    json: bool,
+    dump: Option<PathBuf>,
+}
+
+impl<'a> Options<'a> {
+    fn parse(args: &[&'a str]) -> Result<Self, String> {
+        let mut bots = vec![];
+        let (mut map, mut seed, mut json, mut dump) = (None, 1, false, None);
+        let mut args = args.iter();
+        while let Some(&arg) = args.next() {
+            let mut value = || args.next().copied().ok_or(format!("{arg} 後面缺少內容"));
+            match arg {
+                "--map" => map = Some(value()?),
+                "--seed" => {
+                    seed = value()?
+                        .parse()
+                        .map_err(|_| "--seed 必須是 0 以上的整數".to_string())?;
+                }
+                "--dump" => dump = Some(value()?.into()),
+                "--json" => json = true,
+                _ if arg.starts_with('-') => return Err(format!("沒有 {arg} 這個選項")),
+                _ => bots.push(arg),
+            }
+        }
+        let bots = bots
+            .try_into()
+            .map_err(|_| "需要剛好兩個指揮官檔案".to_string())?;
+        Ok(Options {
+            bots,
+            map,
+            seed,
+            json,
+            dump,
+        })
+    }
+}
+
+fn read(path: &str) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|e| format!("無法讀取 {path}：{e}"))
+}
+
+fn fight(options: &Options) -> Result<(), String> {
+    let text = match options.map {
+        Some(path) => String::from_utf8(read(path)?).map_err(|_| "地圖檔不是 UTF-8 文字")?,
+        None => VALLEY.into(),
+    };
+    let map = Map::parse(&text).map_err(|e| format!("地圖檔有誤：{e:?}"))?;
+    let sandbox = Sandbox::new().map_err(|e| e.0)?;
+    let load = |path: &str| -> Result<Commander, String> {
+        precheck::check(path)?;
+        let wasm = read(path)?;
+        sandbox.load(&wasm).map_err(|e| format!("{path}：{e}"))
+    };
+    let [red, blue] = options.bots;
+    let (red, blue) = (load(red)?, load(blue)?);
+    let record = play(&sandbox, &map, [&red, &blue], options.seed).map_err(|e| match e {
+        PlayError::BadMap => "這張地圖的雙方部署區重疊，不能用於程式對戰".into(),
+        PlayError::Infra(why) => format!("這場作廢，請重跑：{}", why.0),
+    })?;
+    if let Some(folder) = &options.dump {
+        dump(folder, &map, &record)?;
+    }
+    if options.json {
+        println!("{}", json::pretty(&json::record(&record)));
+    } else {
+        summary(&record);
+    }
+    Ok(())
+}
+
+fn summary(record: &MatchRecord) {
+    let name = |side: Side| ["紅方", "藍方"][side.index()];
+    let how = match record.outcome {
+        Some(game_core::Outcome::Headquarters(_)) => "占領總部",
+        Some(_) => "比分數",
+        None => "對手失敗",
+    };
+    match record.winner {
+        Some(side) => println!("{}獲勝（{how}）", name(side)),
+        None => println!("平手"),
+    }
+    println!("回合：{}", record.turns.len());
+    println!("分數：紅 {}，藍 {}", record.scores[0], record.scores[1]);
+    for side in Side::ALL {
+        let i = side.index();
+        if let Some(f) = &record.forfeits[i] {
+            let when = match f.turn {
+                0 => "部署時".to_string(),
+                n => format!("第 {n} 回合"),
+            };
+            println!("{}在{when}失敗：{}", name(side), f.failure);
+        }
+        let most = record.turns.iter().map(|t| t.fuel[i]).max().unwrap_or(0);
+        println!(
+            "{}運算量：部署 {}/{INIT_FUEL}，單回合最多 {most}/{TURN_FUEL}",
+            name(side),
+            record.init_fuel[i],
+        );
+    }
+}
+
+/// 對戰可以完全重現，所以事後重算就能得到指揮官每回合收到的輸入。
+fn dump(folder: &std::path::Path, map: &Map, record: &MatchRecord) -> Result<(), String> {
+    let write = |name: String, bytes: Vec<u8>| {
+        let path = folder.join(name);
+        fs::write(&path, bytes).map_err(|e| format!("無法寫入 {}：{e}", path.display()))
+    };
+    fs::create_dir_all(folder).map_err(|e| format!("無法建立資料夾：{e}"))?;
+    let name = |side: Side| ["red", "blue"][side.index()];
+    for side in Side::ALL {
+        let input = bot_host::init_input(map, record.seed, side);
+        write(format!("000-{}-input.bin", name(side)), input)?;
+    }
+    if record.forces.iter().all(Vec::is_empty) {
+        return Ok(());
+    }
+    let [red, blue] = &record.forces;
+    let mut game =
+        Game::new(map.clone(), [red, blue], record.seed).map_err(|e| format!("{e:?}"))?;
+    for side in Side::ALL {
+        let force = bot_abi::encode_force(&record.forces[side.index()]);
+        write(format!("000-{}-output.bin", name(side)), force)?;
+    }
+    while game.outcome().is_none() {
+        let n = game.turns_played() + 1;
+        for side in Side::ALL {
+            let input = bot_host::turn_input(&game, record.seed, side);
+            write(format!("{n:03}-{}-input.bin", name(side)), input)?;
+        }
+        // 有一方失敗時，只留下失敗那回合的輸入。
+        let Some(turn) = record.turns.get(n as usize - 1) else {
+            break;
+        };
+        for side in Side::ALL {
+            let orders = bot_abi::encode_orders(&turn.orders[side.index()]);
+            write(format!("{n:03}-{}-output.bin", name(side)), orders)?;
+        }
+        let [red, blue] = &turn.orders;
+        game.step([red, blue]).map_err(|e| format!("{e:?}"))?;
+    }
+    Ok(())
+}

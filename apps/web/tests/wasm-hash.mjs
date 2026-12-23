@@ -8,7 +8,7 @@ const root = new URL('../../../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root));
 
 test('WASM 與原生引擎的每回合雜湊相同', async () => {
-  const bytes = read('target/wasm32-unknown-unknown/release/game_wasm.wasm');
+  const bytes = read('target/wasm32-unknown-unknown/web/game_wasm.wasm');
   const { instance, module } = await WebAssembly.instantiate(bytes);
   assert.deepEqual(WebAssembly.Module.imports(module), [], '引擎不該需要任何主機函式');
   const { memory, alloc, dealloc, call } = instance.exports;

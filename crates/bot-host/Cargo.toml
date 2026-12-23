@@ -1,0 +1,18 @@
+[package]
+name = "bot-host"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "在 Wasmtime 沙箱裡執行指揮官並跑完一場對戰"
+
+[lints]
+workspace = true
+
+[dependencies]
+bot-abi = { path = "../bot-abi" }
+game-core = { path = "../game-core" }
+sha2 = "0.11.3"
+wasmtime = { version = "=48.0.12", default-features = false, features = ["cranelift", "runtime", "std"] }
+
+[dev-dependencies]
+wat = "1.264.0"

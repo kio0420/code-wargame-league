@@ -1,0 +1,12 @@
+[package]
+name = "bot-abi"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "指揮官與平台之間的二進位格式，雙方共用"
+
+[lints]
+workspace = true
+
+[dependencies]
+game-core = { path = "../game-core" }

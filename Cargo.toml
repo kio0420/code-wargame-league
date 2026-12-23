@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/game-core", "crates/game-wasm"]
+members = ["crates/bot-abi", "crates/bot-host", "crates/game-core", "crates/game-wasm", "crates/league-cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,6 +17,8 @@ all = { level = "deny", priority = -1 }
 [profile.test]
 opt-level = 2
 
-[profile.release]
+# 網頁版要小；CLI 不用，否則建置 Wasmtime 會很久。
+[profile.web]
+inherits = "release"
 lto = true
 codegen-units = 1

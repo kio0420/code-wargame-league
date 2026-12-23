@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "wasm": "cargo build --release --locked -p game-wasm --target wasm32-unknown-unknown",
+    "wasm": "cargo build --profile web --locked -p game-wasm --target wasm32-unknown-unknown",
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && tsc --noEmit && vite build && node scripts/single-file.mjs",
     "test": "node --test tests/wasm-hash.mjs",

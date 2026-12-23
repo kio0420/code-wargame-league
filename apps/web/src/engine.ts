@@ -1,4 +1,4 @@
-import wasmUrl from '../../../target/wasm32-unknown-unknown/release/game_wasm.wasm?url';
+import wasmUrl from '../../../target/wasm32-unknown-unknown/web/game_wasm.wasm?url';
 
 export type Cell = [number, number];
 export type Side = 'red' | 'blue';

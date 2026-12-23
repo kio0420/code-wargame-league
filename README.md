@@ -2,10 +2,12 @@
 
 寫一支「指揮官程式」，讓它在六角格地圖上和別人的程式對戰。平台不含任何 AI 或 LLM。
 
-目前進度：M0 完成實作（T01 到 T04），等試玩確認好不好玩後再進 M1。
+目前進度：M0 通過試玩驗收。M1 完成 T05（指揮官介面與沙箱），下一步是 T06 的五個內建對手。
 
 - [SPEC.md](SPEC.md)：專案規格
 - [docs/RULES.md](docs/RULES.md)：目前的遊戲規則
+- [docs/ABI.md](docs/ABI.md)：指揮官程式的介面
+- [docs/SECURITY.md](docs/SECURITY.md)：沙箱與安全設計
 - [docs/DECISIONS.md](docs/DECISIONS.md)：規格沒寫明、由實作決定的事
 - [docs/example-battles.txt](docs/example-battles.txt)：兩場完整的小型對戰
 - [apps/web](apps/web)：可以親自玩一場的網頁
@@ -20,4 +22,10 @@ cd apps/web && npm ci && npm run dev
 
 ```bash
 cargo run --example battles
+```
+
+讓兩個指揮官在本機對戰（官方 SDK 在 T07 加入，目前要照 ABI 文件自行編譯）：
+
+```bash
+cargo run --release -p league-cli -- run 紅方.wasm 藍方.wasm --seed 1
 ```
