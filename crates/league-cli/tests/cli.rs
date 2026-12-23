@@ -105,6 +105,7 @@ fn problems_are_reported_without_a_panic() {
         (vec!["run", &good, &good, "--seed", "x"], "--seed"),
         (vec!["decode", junk], "不是聯賽的二進位訊息"),
         (vec!["nope"], "看不懂的指令"),
+        (vec!["run", &good, "builtin:nobody"], "沒有內建對手"),
     ] {
         let out = wargame(&args);
         let error = text(&out.stderr);
@@ -113,6 +114,18 @@ fn problems_are_reported_without_a_panic() {
         assert!(!error.contains("panicked"), "{error}");
     }
     assert!(wargame(&["check", &good]).status.success());
+}
+
+#[test]
+fn builtin_bots_need_no_files() {
+    let names = text(&wargame(&["builtin"]).stdout);
+    let names: Vec<&str> = names.lines().filter_map(|l| l.split(' ').next()).collect();
+    assert_eq!(names.len(), 5);
+    for name in names {
+        let out = wargame(&["run", name, "builtin:recruit"]);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        assert!(!text(&out.stdout).contains("失敗"), "{}", text(&out.stdout));
+    }
 }
 
 /// 大小合法、編譯卻要好幾分鐘的檔案，必須在時限內被強制結束。

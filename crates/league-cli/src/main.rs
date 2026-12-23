@@ -13,15 +13,47 @@ const HELP: &str = "\
       檢查指揮官能不能參賽。
 
   wargame run <紅方.wasm> <藍方.wasm> [--map 地圖檔] [--seed 數字] [--json] [--dump 資料夾]
-      讓兩個指揮官打一場。
+      讓兩個指揮官打一場。檔案也可以換成內建對手，例如 builtin:charge。
       --map   預設是內建的河谷地圖
       --seed  預設是 1，相同種子的結果必定相同
       --json  輸出完整紀錄，包含每回合命令、fuel 與狀態雜湊
       --dump  把每回合送給指揮官的輸入與收到的命令存成檔案，供除錯使用
 
+  wargame builtin
+      列出內建對手。
+
   wargame decode <檔案>
       把一則二進位訊息轉成 JSON，例如 --dump 存下的檔案。
 ";
+
+/// 不必編譯就能使用的對手，由 `bots/_builtin/build.sh` 產生。
+const BUILTIN: [(&str, &str, &[u8]); 5] = [
+    (
+        "recruit",
+        "新兵：隨機合法命令",
+        include_bytes!("../../../bots/_builtin/wasm/recruit.wasm"),
+    ),
+    (
+        "charge",
+        "衝鋒：全軍直取總部",
+        include_bytes!("../../../bots/_builtin/wasm/charge.wasm"),
+    ),
+    (
+        "turtle",
+        "烏龜：固守總部與附近城市",
+        include_bytes!("../../../bots/_builtin/wasm/turtle.wasm"),
+    ),
+    (
+        "raider",
+        "斷糧：奪城並切斷補給",
+        include_bytes!("../../../bots/_builtin/wasm/raider.wasm"),
+    ),
+    (
+        "staff",
+        "參謀：影響力地圖加有限搜尋",
+        include_bytes!("../../../bots/_builtin/wasm/staff.wasm"),
+    ),
+];
 
 const VALLEY: &str = include_str!("../../../maps/valley.txt");
 
@@ -54,6 +86,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
         ["decode", path] => {
             let value = json::message(&read(path)?)?;
             println!("{}", json::pretty(&value));
+            Ok(())
+        }
+        ["builtin"] => {
+            for (name, about, _) in BUILTIN {
+                println!("builtin:{name:8} {about}");
+            }
             Ok(())
         }
         ["run", ref rest @ ..] => fight(&Options::parse(rest)?),
@@ -118,8 +156,18 @@ fn fight(options: &Options) -> Result<(), String> {
     let map = Map::parse(&text).map_err(|e| format!("地圖檔有誤：{e:?}"))?;
     let sandbox = Sandbox::new().map_err(|e| e.0)?;
     let load = |path: &str| -> Result<Commander, String> {
-        precheck::check(path)?;
-        let wasm = read(path)?;
+        let wasm = match path.strip_prefix("builtin:") {
+            Some(name) => BUILTIN
+                .iter()
+                .find(|b| b.0 == name)
+                .ok_or(format!("沒有內建對手 {name}，請用 wargame builtin 查看"))?
+                .2
+                .to_vec(),
+            None => {
+                precheck::check(path)?;
+                read(path)?
+            }
+        };
         sandbox.load(&wasm).map_err(|e| format!("{path}：{e}"))
     };
     let [red, blue] = options.bots;

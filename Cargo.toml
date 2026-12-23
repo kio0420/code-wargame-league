@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/bot-abi", "crates/bot-host", "crates/game-core", "crates/game-wasm", "crates/league-cli"]
+members = ["bots/_builtin", "crates/bot-abi", "crates/bot-host", "crates/game-core", "crates/game-wasm", "crates/league-cli"]
 
 [workspace.package]
 version = "0.1.0"

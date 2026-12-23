@@ -19,5 +19,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 cargo run -q --example battles > docs/example-battles.txt   # 規則改變後更新範例
 UPDATE_HASHES=1 cargo test -p game-wasm   # 規則或練習對手改變後更新雜湊紀錄
+bots/_builtin/build.sh   # 規則、ABI 或內建對手改變後重新編譯，並提交 wasm/
+cargo run --release -p builtin-bots --example round_robin -- 85   # 內建對手勝率表
 cd apps/web && npm run build && npm test && npm run e2e
 ```

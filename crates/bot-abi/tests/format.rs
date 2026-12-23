@@ -169,3 +169,39 @@ fn off_map_cells_stay_off_map() {
         assert_eq!(map.terrain(h), None, "{q},{r}");
     }
 }
+
+/// 玩家照文件寫程式，所以代碼表必須和實際的編碼一致。
+#[test]
+fn documented_codes_match_the_encoding() {
+    let doc = include_str!("../../../docs/ABI.md");
+    let kinds = [
+        (Kind::Infantry, "步兵"),
+        (Kind::Armor, "裝甲"),
+        (Kind::Artillery, "砲兵"),
+        (Kind::Recon, "偵察"),
+        (Kind::Engineer, "工兵"),
+    ];
+    let terrains = [
+        (Terrain::Plain, "平原"),
+        (Terrain::Forest, "森林"),
+        (Terrain::Mountain, "山地"),
+        (Terrain::River, "河流"),
+        (Terrain::Road, "道路"),
+        (Terrain::City, "城市"),
+    ];
+    let row = |code: u8| {
+        let start = format!("| {code} | ");
+        let table = &doc[doc.find("| 代碼 | 兵種 | 地形 |").unwrap()..];
+        let line = table.lines().find(|l| l.starts_with(&start)).unwrap();
+        let mut cells = line.split('|').skip(2).map(|c| c.trim().to_string());
+        (cells.next().unwrap(), cells.next().unwrap())
+    };
+    for (kind, name) in kinds {
+        let pos = at(0, 0);
+        let code = encode_force(&[Placement { kind, pos }])[10];
+        assert_eq!(row(code).0, name);
+    }
+    for (terrain, name) in terrains {
+        assert!(row(terrain as u8).1.starts_with(name), "{name}");
+    }
+}

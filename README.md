@@ -2,7 +2,7 @@
 
 寫一支「指揮官程式」，讓它在六角格地圖上和別人的程式對戰。平台不含任何 AI 或 LLM。
 
-目前進度：M0 通過試玩驗收。M1 完成 T05（指揮官介面與沙箱），下一步是 T06 的五個內建對手。
+目前進度：M0 通過試玩驗收。M1 完成 T05（指揮官介面與沙箱）與 T06（五個內建對手），下一步是 T07 的官方 SDK。
 
 - [SPEC.md](SPEC.md)：專案規格
 - [docs/RULES.md](docs/RULES.md)：目前的遊戲規則
@@ -10,6 +10,7 @@
 - [docs/SECURITY.md](docs/SECURITY.md)：沙箱與安全設計
 - [docs/DECISIONS.md](docs/DECISIONS.md)：規格沒寫明、由實作決定的事
 - [docs/example-battles.txt](docs/example-battles.txt)：兩場完整的小型對戰
+- [bots/_builtin](bots/_builtin)：五個內建對手的原始碼
 - [apps/web](apps/web)：可以親自玩一場的網頁
 
 在瀏覽器裡玩一場（需要 Rust 與 Node.js 22）：
@@ -28,4 +29,10 @@ cargo run --example battles
 
 ```bash
 cargo run --release -p league-cli -- run 紅方.wasm 藍方.wasm --seed 1
+```
+
+也可以直接和內建對手打，由弱到強是新兵、衝鋒、斷糧、烏龜、參謀：
+
+```bash
+cargo run --release -p league-cli -- run builtin:staff builtin:turtle
 ```
