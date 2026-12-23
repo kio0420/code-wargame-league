@@ -4,7 +4,7 @@
 //! 一般指揮官不到 1 秒，因此超過上限就強制結束並拒絕。
 use std::{
     io::Read,
-    process::{Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
 
@@ -12,6 +12,8 @@ use bot_host::Sandbox;
 
 pub const WORKER: &str = "__precheck";
 const LIMIT: Duration = Duration::from_secs(10);
+/// 一般指揮官不到 30 MB。
+const MAX_MEMORY_MB: u64 = 1024;
 
 pub fn check(path: &str) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("找不到自己的執行檔：{e}"))?;
@@ -22,18 +24,7 @@ pub fn check(path: &str) -> Result<(), String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("無法啟動檢查程序：{e}"))?;
-    let begun = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            break status;
-        }
-        if begun.elapsed() > LIMIT {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!("{path}：編譯超過 {} 秒，拒絕", LIMIT.as_secs()));
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    };
+    let status = supervise(&mut child, LIMIT, MAX_MEMORY_MB).map_err(|e| format!("{path}：{e}"))?;
     if status.success() {
         return Ok(());
     }
@@ -50,10 +41,56 @@ pub fn check(path: &str) -> Result<(), String> {
     Err(format!("{path}：{why}"))
 }
 
+/// 等程序結束；超過任何一項上限就強制結束它。
+fn supervise(child: &mut Child, limit: Duration, max_mb: u64) -> Result<ExitStatus, String> {
+    let begun = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            return Ok(status);
+        }
+        let why = if begun.elapsed() > limit {
+            format!("編譯超過 {} 秒，拒絕", limit.as_secs())
+        } else if memory_mb(child.id()) > max_mb {
+            format!("編譯使用超過 {max_mb} MB 記憶體，拒絕")
+        } else {
+            std::thread::sleep(Duration::from_millis(5));
+            continue;
+        };
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(why);
+    }
+}
+
+/// 程序目前使用的記憶體。只支援 Linux，也就是正式賽的環境；其他系統只有時間上限。
+fn memory_mb(process: u32) -> u64 {
+    let status = std::fs::read_to_string(format!("/proc/{process}/status")).unwrap_or_default();
+    let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"));
+    let kb = line.and_then(|l| l.trim().trim_end_matches(" kB").parse::<u64>().ok());
+    kb.unwrap_or(0) / 1024
+}
+
 pub fn worker(wasm: &[u8]) -> Result<(), String> {
     let sandbox = Sandbox::new().map_err(|e| e.0)?;
-    sandbox.load(wasm).map(|_| ()).map_err(|e| {
-        // 訊息可能含有檔案裡的文字；限制長度，避免塞滿管線。
-        e.to_string().chars().take(500).collect()
-    })
+    sandbox.load(wasm).map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn processes_over_a_limit_are_killed() {
+        let run = |limit, max_mb| {
+            let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+            let why = supervise(&mut child, limit, max_mb).unwrap_err();
+            assert!(child.try_wait().unwrap().is_some(), "程序應該已經結束");
+            why
+        };
+        let long = Duration::from_secs(20);
+        assert!(run(long, 0).contains("記憶體"));
+        assert!(run(Duration::ZERO, 1000).contains("秒"));
+        let mut child = Command::new("true").spawn().unwrap();
+        assert!(supervise(&mut child, long, 1000).unwrap().success());
+    }
 }

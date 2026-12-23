@@ -10,5 +10,5 @@ mod sandbox;
 pub use play::{Forfeit, MatchRecord, PlayError, TurnRecord, init_input, play, turn_input};
 pub use sandbox::{
     CallError, Commander, Failure, INIT_FUEL, Infra, Instance, MAX_MEMORY, MAX_TABLE_ELEMENTS,
-    MAX_TABLES, MAX_WASM_BYTES, Sandbox, TURN_FUEL,
+    MAX_TABLES, MAX_WASM_BYTES, Sandbox, TURN_FUEL, clean, is_hidden,
 };

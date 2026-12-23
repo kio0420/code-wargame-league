@@ -9,8 +9,8 @@ use std::{
 
 use bot_abi::MAX_OUTPUT;
 use wasmtime::{
-    Config, Engine, ExternType, FuncType, Memory, Module, ResourceLimiter, Store, Trap, TypedFunc,
-    ValType, WasmFeatures,
+    Config, Engine, ExternType, FuncType, Memory, Module, OperatorCost, ResourceLimiter, Store,
+    Trap, TypedFunc, ValType, WasmFeatures,
 };
 
 pub const MAX_WASM_BYTES: usize = 1024 * 1024;
@@ -55,7 +55,7 @@ impl fmt::Display for Failure {
         match self {
             Failure::FileTooLarge(n) => write!(f, "檔案 {n} 位元組，上限 {MAX_WASM_BYTES}"),
             Failure::InvalidModule(why) => write!(f, "不是可接受的 WASM：{why}"),
-            Failure::ImportsNotAllowed(name) => write!(f, "不可匯入任何函式，卻匯入了 {name:?}"),
+            Failure::ImportsNotAllowed(name) => write!(f, "不可匯入任何函式，卻匯入了 {name}"),
             Failure::MissingExport(name) => write!(f, "缺少匯出 {name}"),
             Failure::WrongExportType(name) => write!(f, "匯出 {name} 的型別不對"),
             Failure::TooMuchMemory => write!(f, "一開始就要求超過 32 MB 記憶體"),
@@ -92,6 +92,44 @@ fn infra(why: impl fmt::Display) -> CallError {
     CallError::Infra(Infra(why.to_string()))
 }
 
+/// 大多數指令收 1 fuel。下列指令要呼叫 Wasmtime 內部的函式，慢上數十倍，
+/// 只收 1 的話，指揮官不必超過 fuel 就能讓一場對戰拖上好幾分鐘。
+fn costs() -> OperatorCost {
+    let mut cost = OperatorCost::new();
+    cost.RefFunc = 50;
+    cost.MemoryGrow = 100;
+    cost.TableGrow = 100;
+    cost.ElemDrop = 50;
+    cost.TableInit = 20;
+    cost.TableFill = 20;
+    cost.TableCopy = 20;
+    cost.MemoryFill = 10;
+    cost.MemoryCopy = 10;
+    cost.MemoryInit = 10;
+    cost
+}
+
+/// 看不見或會改變文字方向的字元，可以用來偽裝訊息與名稱。
+pub fn is_hidden(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
+        | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// 錯誤訊息可能引用不可信的檔案內容。去掉能操控終端機的字元，並限制長度。
+pub fn clean(text: &str) -> String {
+    let safe = |c: char| {
+        if c.is_control() || is_hidden(c) {
+            '\u{fffd}'
+        } else {
+            c
+        }
+    };
+    text.chars().take(300).map(safe).collect()
+}
+
 /// 編譯與執行指揮官的環境。整個程式共用一個即可。
 pub struct Sandbox {
     engine: Engine,
@@ -124,6 +162,7 @@ impl Sandbox {
         config
             .concurrency_support(false)
             .consume_fuel(true)
+            .operator_cost(costs())
             .epoch_interruption(true)
             .cranelift_nan_canonicalization(true)
             .max_wasm_stack(MAX_STACK)
@@ -159,10 +198,10 @@ impl Sandbox {
             return Err(Failure::FileTooLarge(wasm.len()));
         }
         let module = Module::from_binary(&self.engine, wasm)
-            .map_err(|e| Failure::InvalidModule(format!("{e:#}")))?;
+            .map_err(|e| Failure::InvalidModule(clean(&format!("{e:#}"))))?;
         if let Some(i) = module.imports().next() {
             let name = format!("{}.{}", i.module(), i.name());
-            return Err(Failure::ImportsNotAllowed(name));
+            return Err(Failure::ImportsNotAllowed(clean(&name)));
         }
         match module.get_export("memory") {
             Some(ExternType::Memory(m)) => {

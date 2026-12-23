@@ -8,7 +8,7 @@ use std::{
     process::Command,
 };
 
-use sha2::{Digest, Sha256};
+use crate::submission;
 
 const RUST: [(&str, &str); 2] = [
     (
@@ -40,17 +40,8 @@ fn root() -> Result<PathBuf, String> {
         .ok_or("請在聯賽的資料夾裡執行".into())
 }
 
-/// GitHub 帳號只含英數字與連字號，因此不可能指到其他資料夾。
-fn check_name(name: &str) -> Result<(), String> {
-    let ok = (1..=39).contains(&name.len())
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-        && !name.starts_with('-');
-    ok.then_some(())
-        .ok_or(format!("{name:?} 不是有效的 GitHub 帳號"))
-}
-
 pub fn create(name: &str, language: &str) -> Result<(), String> {
-    check_name(name)?;
+    submission::check_account(name)?;
     let (language, files) = match language {
         "rust" => ("rust", RUST),
         "ts" | "assemblyscript" => ("assemblyscript", TYPESCRIPT),
@@ -89,7 +80,7 @@ license = "MIT"
 
 /// 編譯成 `bot.wasm`、檢查，並更新 `manifest.toml` 的雜湊。
 pub fn build(name: &str) -> Result<(), String> {
-    check_name(name)?;
+    submission::check_account(name)?;
     let root = root()?;
     let folder = root.join("bots").join(name);
     let manifest_path = folder.join("manifest.toml");
@@ -125,13 +116,8 @@ pub fn build(name: &str) -> Result<(), String> {
         execute(asc)?;
     }
 
-    let path = output.to_str().ok_or("路徑不是 UTF-8 文字")?;
-    crate::precheck::check(path)?;
-    let wasm = fs::read(&output).map_err(|e| e.to_string())?;
-    let hash: String = Sha256::digest(&wasm)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let wasm = submission::read(&output, bot_host::MAX_WASM_BYTES)?;
+    let hash = submission::sha256(&wasm);
     let mut found = false;
     let lines: Vec<String> = manifest
         .lines()

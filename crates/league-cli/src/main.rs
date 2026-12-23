@@ -2,10 +2,17 @@
 mod json;
 mod precheck;
 mod project;
+mod submission;
 
-use std::{fs, path::PathBuf, process::ExitCode};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
-use bot_host::{Commander, INIT_FUEL, MatchRecord, PlayError, Sandbox, TURN_FUEL, play};
+use bot_host::{
+    Commander, INIT_FUEL, MAX_WASM_BYTES, MatchRecord, PlayError, Sandbox, TURN_FUEL, play,
+};
 use game_core::{Game, Map, Side};
 
 const HELP: &str = "\
@@ -16,8 +23,8 @@ const HELP: &str = "\
   wargame build <GitHub 帳號>
       編譯成 bot.wasm，並更新 manifest.toml 的雜湊。
 
-  wargame check <bot.wasm>
-      檢查指揮官能不能參賽。
+  wargame check <bot.wasm 或資料夾>
+      檢查指揮官能不能參賽。資料夾會一併檢查 manifest.toml 與原始碼，例如 bots/my-name。
 
   wargame run <紅方.wasm> <藍方.wasm> [--map 地圖檔] [--seed 數字] [--json] [--dump 資料夾]
       讓兩個指揮官打一場。檔案也可以換成內建對手，例如 builtin:charge。
@@ -85,6 +92,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
         ["new", name] => project::create(name, "rust"),
         ["new", name, "--lang", language] => project::create(name, language),
         ["build", name] => project::build(name),
+        ["check", path] if Path::new(path).is_dir() => {
+            let size = submission::check(Path::new(path))?;
+            println!("檢查通過：{size} 位元組");
+            Ok(())
+        }
         ["check", path] => {
             let wasm = read(path)?;
             precheck::check(path)?;
@@ -155,7 +167,7 @@ impl<'a> Options<'a> {
 }
 
 fn read(path: &str) -> Result<Vec<u8>, String> {
-    fs::read(path).map_err(|e| format!("無法讀取 {path}：{e}"))
+    submission::read(Path::new(path), MAX_WASM_BYTES)
 }
 
 fn fight(options: &Options) -> Result<(), String> {

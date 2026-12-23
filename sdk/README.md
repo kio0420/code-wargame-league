@@ -85,6 +85,14 @@ cargo wargame run bots/my-name/bot.wasm builtin:charge
 
 需要更多範例時，看五個 [內建對手](../bots/_builtin/src/strategies) 的原始碼，它們用的就是這份 Rust SDK。
 
+## 參賽前檢查
+
+```bash
+cargo wargame check bots/my-name
+```
+
+它會檢查 `manifest.toml`、原始碼資料夾與 WASM。參賽前記得把 `display_name` 改成你想顯示的名稱；`build` 完成時也會自動檢查一次。
+
 ## 限制
 
 每回合 2,000 萬單位運算量（fuel）、記憶體 32 MB、檔案 1 MB。`run` 會印出你用了多少，超過就判負。全圖尋路最耗運算量，AssemblyScript 大約是 Rust 的兩倍；接近上限時改用 `reach`。

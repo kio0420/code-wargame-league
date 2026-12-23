@@ -6,6 +6,7 @@ use std::{
 };
 
 use game_core::{Hex, Kind, Placement};
+use sha2::Digest;
 
 fn wargame(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_wargame"))
@@ -149,7 +150,7 @@ fn compile_bombs_are_stopped() {
     let begun = Instant::now();
     let out = wargame(&["check", &path]);
     assert!(
-        text(&out.stderr).contains("編譯超過"),
+        text(&out.stderr).contains("編譯超過") || text(&out.stderr).contains("記憶體，拒絕"),
         "{}",
         text(&out.stderr)
     );
@@ -158,11 +159,174 @@ fn compile_bombs_are_stopped() {
 
 #[test]
 fn project_names_cannot_leave_the_bots_folder() {
-    for name in ["../evil", "a/b", "a\\b", "..", "", "-x", "_builtin", "中文"] {
+    for name in [
+        "../evil", "a/b", "a\\b", "..", "", "-x", "_builtin", "中文", "con", "COM1",
+    ] {
         for command in ["new", "build"] {
             let output = wargame(&[command, name]);
             assert!(!output.status.success(), "{command} {name}");
             assert!(text(&output.stderr).contains("不是有效的 GitHub 帳號"));
         }
     }
+}
+
+/// 建立一份可以通過檢查的提交，再由各測試改壞。
+fn submission(name: &str, manifest: impl Fn(String) -> String) -> PathBuf {
+    let dir = folder("submissions").join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(dir.join("src/lib.rs"), "// 策略").unwrap();
+    fs::copy(
+        bot(&format!("submission-{name}"), headquarters()[0], ""),
+        dir.join("bot.wasm"),
+    )
+    .unwrap();
+    let hash: String = sha2::Sha256::digest(fs::read(dir.join("bot.wasm")).unwrap())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let text = format!(
+        r#"format = 1
+name = "north-wind"
+display_name = "北風 ⚔️"
+author = "{name}"
+language = "rust"
+source = "src/"
+wasm_sha256 = "{hash}"
+license = "MIT"
+"#
+    );
+    fs::write(dir.join("manifest.toml"), manifest(text)).unwrap();
+    dir
+}
+
+fn refused(dir: &std::path::Path, expected: &str) {
+    let out = wargame(&["check", dir.to_str().unwrap()]);
+    let error = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{error}");
+    assert!(error.contains(expected), "{error}");
+    assert!(!error.contains("panicked"), "{error}");
+    let hidden = |c: char| (c.is_control() && c != '\n') || bot_host::is_hidden(c);
+    assert!(!error.contains(hidden), "{error:?}");
+}
+
+#[test]
+fn hostile_manifests_are_refused() {
+    let good = submission("good-bot", |m| m);
+    let out = wargame(&["check", good.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+
+    let change = |from: &str, to: &str, expected: &str| {
+        let dir = submission("evil-bot", |m| {
+            assert!(m.contains(from));
+            m.replace(from, to)
+        });
+        refused(&dir, expected);
+    };
+    // 顯示名稱夾帶 HTML、指令碼、控制碼、反向文字，或是過長。
+    for name in [
+        "<script>alert(1)</script>",
+        "<img src=x onerror=alert(1)>",
+        "a&lt;b",
+        r#"\" onclick=\"x"#,
+        "' onclick='x",
+        "`id`",
+        r"\u001b[2J",
+        r"a\u202Eb",
+        r"a\u200Bb",
+        r"a\nb",
+        " ",
+        "",
+    ] {
+        change("北風 ⚔️", name, "display_name");
+    }
+    change("北風 ⚔️", &"長".repeat(25), "display_name");
+    // 路徑試圖跳出資料夾。
+    for path in [
+        "../other-bot/src",
+        "src/../../other-bot",
+        "/etc",
+        "..",
+        ".",
+        "",
+        "/",
+        "src//..",
+        r"..\\other",
+        r"C:\\Windows",
+        "C:/Windows",
+        "~/x",
+        r"src\u0000",
+        "$(id)",
+    ] {
+        change("src/", path, "source 必須是");
+    }
+    change("src/", "missing/", "無法讀取");
+    change("src/", "manifest.toml", "不是資料夾");
+    // 其他欄位。
+    change("evil-bot", "someone-else", "author");
+    change("north-wind", "../x", "name 只能");
+    change(r#""rust""#, r#""rust; rm -rf /""#, "language");
+    change("MIT", "<b>", "license");
+    change("format = 1", "format = 2", "format");
+    change("format = 1", "format = 1\nadmin = true", "unknown field");
+    change("format = 1", "format = 1\nformat = 1", "duplicate key");
+    change("license = \"MIT\"\n", "", "license");
+    change("format = 1", "\u{1b}[2J\u{202e} = 1", "manifest.toml");
+    change("format = 1", &"[".repeat(3000), "manifest.toml");
+    change("MIT", &"x".repeat(5000), "上限");
+
+    let dir = submission("evil-bot", |m| m);
+    fs::write(
+        dir.join("bot.wasm"),
+        fs::read(bot("other", (0, 0), "")).unwrap(),
+    )
+    .unwrap();
+    refused(&dir, "不符");
+    let dir = submission("evil-bot", |m| m);
+    fs::write(dir.join("bot.wasm"), vec![0; 1024 * 1024 + 1]).unwrap();
+    refused(&dir, "上限");
+    let dir = submission("evil-bot", |m| m);
+    fs::write(dir.join("src/a b.rs"), "").unwrap();
+    refused(&dir, "檔名只能");
+    let dir = submission("evil-bot", |m| m);
+    for i in 0..200 {
+        fs::write(dir.join(format!("src/f{i}")), "").unwrap();
+    }
+    refused(&dir, "最多 200 個檔案");
+}
+
+/// 連結可以指到資料夾外面的任何檔案。
+#[cfg(unix)]
+#[test]
+fn links_and_devices_are_refused() {
+    use std::os::unix::fs::symlink;
+    for file in ["manifest.toml", "bot.wasm", "src/lib.rs"] {
+        let dir = submission("link-bot", |m| m);
+        // 內容完全正確，也不能是連結。
+        let outside = folder("outside").join("file");
+        fs::rename(dir.join(file), &outside).unwrap();
+        symlink(&outside, dir.join(file)).unwrap();
+        refused(
+            &dir,
+            if file.starts_with("src") {
+                "不可使用連結"
+            } else {
+                "不是一般檔案"
+            },
+        );
+    }
+    let dir = submission("link-bot", |m| m);
+    fs::remove_dir_all(dir.join("src")).unwrap();
+    symlink("/etc", dir.join("src")).unwrap();
+    refused(&dir, "不是資料夾");
+
+    let real = submission("real-bot", |m| m);
+    let link = folder("submissions").join("linked-bot");
+    let _ = fs::remove_file(&link);
+    symlink(real, &link).unwrap();
+    refused(&link.join(""), "不是資料夾");
+
+    // 讀不完的裝置不能讓主程式用光記憶體。
+    let out = wargame(&["check", "/dev/zero"]);
+    assert!(text(&out.stderr).contains("不是一般檔案"));
 }
