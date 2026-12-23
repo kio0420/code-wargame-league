@@ -15,5 +15,5 @@
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
-cargo run -q --example skirmish > docs/example-battle.txt   # 規則改變後更新範例
+cargo run -q --example battles > docs/example-battles.txt   # 規則改變後更新範例
 ```

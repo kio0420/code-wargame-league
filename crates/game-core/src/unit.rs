@@ -80,8 +80,8 @@ impl Kind {
         [100, 180, 160, 80, 90][self as usize]
     }
 
-    /// 進入地形所需的移動點數；`None` 表示不能通行。
-    pub fn move_cost(self, terrain: Terrain) -> Option<u32> {
+    /// 進入地形所需的移動點數；`None` 表示不能通行。河流要有橋才能通行。
+    pub fn move_cost(self, terrain: Terrain, bridge: bool) -> Option<u32> {
         let foot = matches!(self, Kind::Infantry | Kind::Engineer);
         Some(match terrain {
             Terrain::Plain | Terrain::City => 3,
@@ -98,7 +98,7 @@ impl Kind {
                 Kind::Recon => 9,
                 Kind::Armor => 12,
             },
-            Terrain::River => return None,
+            Terrain::River => return bridge.then_some(3),
         })
     }
 
@@ -112,6 +112,8 @@ impl Kind {
             (_, Terrain::Forest) => 115,
             (_, Terrain::Mountain) => 130,
             (_, Terrain::City) => 120,
+            // 只有站在橋上時才會在河流格防守。
+            (_, Terrain::River) => 80,
             _ => 100,
         }
     }
@@ -139,6 +141,8 @@ pub struct Unit {
     pub pos: Hex,
     /// 上一回合的移動是否被擋下。
     pub blocked: bool,
+    /// 連續沒有補給的回合數。
+    pub cut_turns: u32,
 }
 
 impl Unit {

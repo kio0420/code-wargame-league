@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 
 use crate::hex::Hex;
 use crate::rng::Fnv;
-use crate::unit::{Kind, Side};
+use crate::unit::Side;
 
 pub const MAX_MAP_SIDE: usize = 64;
 
@@ -121,11 +121,6 @@ impl Map {
         self.index(at).map(|i| self.terrain[i])
     }
 
-    /// 進入該格的成本；在地圖外或不能通行時為 `None`。
-    pub fn enter_cost(&self, kind: Kind, at: Hex) -> Option<u32> {
-        kind.move_cost(self.terrain(at)?)
-    }
-
     /// 旋轉 180 度後地形相同，且雙方總部互換。排名賽地圖必須符合。
     pub fn is_symmetric(&self) -> bool {
         // 列數為奇數時，旋轉後的奇數列會往反方向偏移，不是同一張格子。
@@ -147,6 +142,11 @@ impl Map {
             h.hex(hq);
         }
         h.finish()
+    }
+
+    /// `index` 必須來自 `Map::index`。
+    pub(crate) fn terrain_at(&self, index: usize) -> Terrain {
+        self.terrain[index]
     }
 
     pub(crate) fn size(&self) -> usize {

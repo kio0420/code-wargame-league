@@ -12,3 +12,7 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
+
+# 只加快測試；溢位檢查與除錯斷言維持開啟。
+[profile.test]
+opt-level = 2

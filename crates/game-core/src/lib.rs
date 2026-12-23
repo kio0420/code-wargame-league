@@ -14,8 +14,9 @@ mod movement;
 mod rng;
 mod unit;
 mod view;
+mod works;
 
-pub use combat::{ROLL_MAX, ROLL_MIN, damage};
+pub use combat::{Cover, ROLL_MAX, ROLL_MIN, Strike, damage};
 pub use game::{
     BUDGET, CITY_POINTS, Command, DEPLOY_RADIUS, Event, Game, GameOver, HQ_HOLD_TURNS,
     InvalidReason, MAX_TURNS, Order, Outcome, SetupError,
@@ -23,7 +24,11 @@ pub use game::{
 pub use hex::{DIRECTIONS, Hex};
 pub use map::{MAX_MAP_SIDE, Map, MapError, Terrain};
 pub use unit::{Kind, Placement, Side, Unit, UnitRef};
-pub use view::{CityView, EnemyView, Observation};
+pub use view::{CityView, EnemyView, Observation, WorksView};
+pub use works::{
+    ENGINEER_FORT_LEVEL, FORT_LEVEL, STARVE_AFTER, STARVE_PERCENT, SUPPLY_RANGE, WEAKENED_AFTER,
+    WEAKENED_ATTACK, Works, fort_guard, supply_cost,
+};
 
 /// 規則版本。任何會改變對戰結果的修改都必須提升。
-pub const ENGINE_VERSION: u32 = 1;
+pub const ENGINE_VERSION: u32 = 2;

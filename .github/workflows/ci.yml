@@ -38,5 +38,5 @@ jobs:
         run: cargo build -p game-core --target wasm32-unknown-unknown --locked
       - name: 確認對戰範例與文件一致
         run: |
-          cargo run -q --locked --example skirmish > example.txt
-          diff docs/example-battle.txt example.txt
+          cargo run -q --locked --example battles > example.txt
+          diff docs/example-battles.txt example.txt

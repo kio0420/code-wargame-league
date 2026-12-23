@@ -3,6 +3,7 @@ use alloc::vec::Vec;
 use crate::game::Game;
 use crate::hex::Hex;
 use crate::unit::{Kind, Side, Unit};
+use crate::works::Works;
 
 /// 一方在回合開始時能知道的一切。地形是公開的，直接從地圖讀取。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,6 +14,8 @@ pub struct Observation {
     pub units: Vec<Unit>,
     pub enemies: Vec<EnemyView>,
     pub cities: Vec<CityView>,
+    /// 己方曾看到的工事與橋樑，依位置排序。
+    pub works: Vec<WorksView>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +31,14 @@ pub struct CityView {
     pub pos: Hex,
     /// 最後一次看到時的控制者；不在視野內時可能已經過時。
     pub last_known_owner: Option<Side>,
+    pub visible: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorksView {
+    pub pos: Hex,
+    /// 最後一次看到時的狀態。
+    pub last_known: Works,
     pub visible: bool,
 }
 
@@ -61,6 +72,15 @@ impl Game {
                 .map(|(&pos, &last_known_owner)| CityView {
                     pos,
                     last_known_owner,
+                    visible: self.is_visible(side, pos),
+                })
+                .collect(),
+            works: self
+                .known_works(side)
+                .iter()
+                .map(|(&pos, &last_known)| WorksView {
+                    pos,
+                    last_known,
                     visible: self.is_visible(side, pos),
                 })
                 .collect(),

@@ -67,8 +67,10 @@ pub fn random_orders(game: &Game, side: Side, rng: &mut Rng) -> Vec<Order> {
         };
         let first = next(u.pos);
         let second = next(first);
-        let command = match rng.below(8) {
+        let command = match rng.below(10) {
             0 => Command::Hold,
+            8 => Command::Fortify,
+            9 => Command::BuildBridge(first),
             1..=3 => {
                 // 有目標就攻擊，否則亂打。
                 let target = game

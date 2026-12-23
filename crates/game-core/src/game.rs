@@ -1,12 +1,13 @@
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use crate::combat;
+use crate::combat::{self, Cover, Strike};
 use crate::hex::Hex;
-use crate::map::Map;
+use crate::map::{Map, Terrain};
 use crate::movement;
 use crate::rng::Fnv;
-use crate::unit::{Placement, Side, Unit, UnitRef};
+use crate::unit::{Kind, Placement, Side, Unit, UnitRef};
+use crate::works::{STARVE_AFTER, STARVE_PERCENT, WEAKENED_AFTER, Works};
 
 pub const MAX_TURNS: u32 = 120;
 /// 每方的編組預算。
@@ -25,6 +26,10 @@ pub enum Command {
     Move(Vec<Hex>),
     /// 攻擊一個格子，而不是一個單位。
     Attack(Hex),
+    /// 在目前所在的格子築工事。
+    Fortify,
+    /// 工兵在相鄰的河流格架橋。
+    BuildBridge(Hex),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +50,11 @@ pub enum InvalidReason {
     Impassable,
     TooFar,
     OutOfRange,
+    /// 已達這個兵種能築的最高等級，或站在橋上。
+    CannotFortify,
+    NotEngineer,
+    /// 目標不是河流，或已知有橋。
+    CannotBridge,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,6 +91,25 @@ pub enum Event {
         city: Hex,
         by: Side,
     },
+    Fortified {
+        unit: UnitRef,
+        at: Hex,
+        level: u8,
+    },
+    BridgeBuilt {
+        unit: UnitRef,
+        at: Hex,
+    },
+    SupplyLost {
+        unit: UnitRef,
+    },
+    SupplyRestored {
+        unit: UnitRef,
+    },
+    Starved {
+        unit: UnitRef,
+        amount: u32,
+    },
     GameEnded(Outcome),
 }
 
@@ -113,6 +142,9 @@ pub struct Game {
     /// 與 `map.cities()` 同順序。
     owners: Vec<Option<Side>>,
     known: [Vec<Option<Side>>; 2],
+    /// 只記錄有建設的格子。
+    works: BTreeMap<Hex, Works>,
+    known_works: [BTreeMap<Hex, Works>; 2],
     scores: [u32; 2],
     /// 各方連續占住敵方總部的回合數。
     hq_hold: [u32; 2],
@@ -148,7 +180,7 @@ impl Game {
                 let unit = UnitRef { side, id };
                 let cell = map
                     .index(p.pos)
-                    .filter(|_| map.enter_cost(p.kind, p.pos).is_some())
+                    .filter(|_| map.terrain(p.pos) != Some(Terrain::River))
                     .ok_or(SetupError::Impassable(unit))?;
                 if core::mem::replace(&mut taken[cell], true) {
                     return Err(SetupError::Overlap(unit));
@@ -159,6 +191,7 @@ impl Game {
                     hp: p.kind.max_hp(),
                     pos: p.pos,
                     blocked: false,
+                    cut_turns: 0,
                 });
             }
         }
@@ -170,6 +203,8 @@ impl Game {
         Ok(Game {
             known: [owners.clone(), owners.clone()],
             owners,
+            works: BTreeMap::new(),
+            known_works: [BTreeMap::new(), BTreeMap::new()],
             map,
             seed,
             turn: 0,
@@ -210,6 +245,14 @@ impl Game {
         self.owners[i]
     }
 
+    pub fn works(&self, at: Hex) -> Works {
+        self.works.get(&at).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn known_works(&self, side: Side) -> &BTreeMap<Hex, Works> {
+        &self.known_works[side.index()]
+    }
+
     pub(crate) fn known_owners(&self, side: Side) -> &[Option<Side>] {
         &self.known[side.index()]
     }
@@ -226,6 +269,7 @@ impl Game {
         let mut paths: BTreeMap<UnitRef, &[Hex]> = BTreeMap::new();
         let mut ranged = Vec::new();
         let mut melee = Vec::new();
+        let mut builders = Vec::new();
         for side in Side::ALL {
             for (id, command) in collect_orders(orders[side.index()]) {
                 let unit = UnitRef { side, id };
@@ -239,6 +283,8 @@ impl Game {
                         ranged.push((unit, *at));
                     }
                     Ok(Command::Attack(at)) => melee.push((unit, *at)),
+                    Ok(Command::Fortify) => builders.push((unit, None)),
+                    Ok(Command::BuildBridge(at)) => builders.push((unit, Some(*at))),
                 }
             }
         }
@@ -249,11 +295,14 @@ impl Game {
         self.resolve_movement(paths, &mut events);
         // 4. 近戰
         self.resolve_attacks(&melee, &mut events);
-        // 5. 工事與橋樑、6. 補給：T03
+        // 5. 工事與橋樑
+        self.build(&builders, &mut events);
+        // 6. 補給
+        self.resolve_supply(&mut events);
         // 7. 城市控制與分數
         self.update_cities(&mut events);
         // 8. 視野更新
-        self.update_known_owners();
+        self.update_knowledge();
 
         self.outcome = self.decide();
         if let Some(outcome) = self.outcome {
@@ -278,6 +327,7 @@ impl Game {
                 h.u64(u64::from(u.hp));
                 h.hex(u.pos);
                 h.byte(u8::from(u.blocked));
+                h.u64(u64::from(u.cut_turns));
             }
             h.u64(u64::from(self.scores[i]));
             h.u64(u64::from(self.hq_hold[i]));
@@ -287,6 +337,14 @@ impl Game {
         }
         for &o in &self.owners {
             h.byte(owner_code(o));
+        }
+        for works in [&self.works, &self.known_works[0], &self.known_works[1]] {
+            h.u64(works.len() as u64);
+            for (&at, w) in works {
+                h.hex(at);
+                h.byte(w.fort);
+                h.byte(u8::from(w.bridge));
+            }
         }
         h.byte(match self.outcome {
             None => 0,
@@ -331,15 +389,15 @@ impl Game {
                 let mut from = me.pos;
                 let mut left = me.kind.move_points();
                 for &to in path {
-                    if self.map.terrain(to).is_none() {
-                        return Err(InvalidReason::OffMap);
-                    }
+                    let terrain = self.map.terrain(to).ok_or(InvalidReason::OffMap)?;
                     if from.distance(to) != 1 {
                         return Err(InvalidReason::NotAdjacent);
                     }
-                    let cost = self
-                        .map
-                        .enter_cost(me.kind, to)
+                    // 只認己方看過的橋，免得用試走來探查迷霧。橋不會消失，所以看過就一定還在。
+                    let bridge = self.knows_bridge(unit.side, to);
+                    let cost = me
+                        .kind
+                        .move_cost(terrain, bridge)
                         .ok_or(InvalidReason::Impassable)?;
                     // 每格成本都大於 0，因此超長路徑也會很快停在這裡。
                     left = left.checked_sub(cost).ok_or(InvalidReason::TooFar)?;
@@ -354,8 +412,33 @@ impl Game {
                     return Err(InvalidReason::OutOfRange);
                 }
             }
+            Command::Fortify => {
+                if self.map.terrain(me.pos) == Some(Terrain::River)
+                    || self.works(me.pos).fort >= me.kind.max_fort()
+                {
+                    return Err(InvalidReason::CannotFortify);
+                }
+            }
+            Command::BuildBridge(at) => {
+                if me.kind != Kind::Engineer {
+                    return Err(InvalidReason::NotEngineer);
+                }
+                let terrain = self.map.terrain(*at).ok_or(InvalidReason::OffMap)?;
+                if me.pos.distance(*at) != 1 {
+                    return Err(InvalidReason::NotAdjacent);
+                }
+                if terrain != Terrain::River || self.knows_bridge(unit.side, *at) {
+                    return Err(InvalidReason::CannotBridge);
+                }
+            }
         }
         Ok(command)
+    }
+
+    fn knows_bridge(&self, side: Side, at: Hex) -> bool {
+        self.known_works[side.index()]
+            .get(&at)
+            .is_some_and(|w| w.bridge)
     }
 
     /// 同時結算：所有傷害都以這一步開始時的生命計算，再一起扣除。
@@ -372,7 +455,17 @@ impl Game {
             };
             let terrain = self.map.terrain(at).expect("攻擊目標已驗證在地圖內");
             let roll = combat::roll(self.seed, self.turn, attacker);
-            let amount = combat::damage(me.kind, me.hp, self.unit(target).kind, terrain, roll);
+            let strike = Strike {
+                kind: me.kind,
+                hp: me.hp,
+                weakened: me.cut_turns >= WEAKENED_AFTER,
+            };
+            let cover = Cover {
+                kind: self.unit(target).kind,
+                terrain,
+                fort: self.works(at).fort,
+            };
+            let amount = combat::damage(strike, cover, roll);
             *taken.entry(target).or_default() += amount;
             events.push(Event::Damaged {
                 attacker,
@@ -381,13 +474,78 @@ impl Game {
             });
         }
         for (target, amount) in taken {
-            let unit = self.unit_mut(target);
-            unit.hp = unit.hp.saturating_sub(amount);
-            if unit.hp == 0 {
-                let (at, value) = (unit.pos, unit.kind.cost());
-                self.scores[target.side.enemy().index()] += value;
-                events.push(Event::Destroyed { unit: target, at });
+            self.lose_hp(target, amount, events);
+        }
+    }
+
+    /// 扣除生命；陣亡時由對方得分，不論死因。
+    fn lose_hp(&mut self, target: UnitRef, amount: u32, events: &mut Vec<Event>) {
+        let unit = self.unit_mut(target);
+        unit.hp = unit.hp.saturating_sub(amount);
+        if unit.hp == 0 {
+            let (at, value) = (unit.pos, unit.kind.cost());
+            self.scores[target.side.enemy().index()] += value;
+            events.push(Event::Destroyed { unit: target, at });
+        }
+    }
+
+    /// `None` 是築工事，`Some` 是架橋。前面幾步陣亡的單位不會完工。
+    fn build(&mut self, builders: &[(UnitRef, Option<Hex>)], events: &mut Vec<Event>) {
+        for &(unit, bridge) in builders {
+            let me = self.unit(unit);
+            if !me.is_alive() {
+                continue;
             }
+            let at = bridge.unwrap_or(me.pos);
+            let works = self.works.entry(at).or_default();
+            if bridge.is_some() {
+                // 雙方可能同時架同一座橋，兩者都算完成。
+                works.bridge = true;
+                events.push(Event::BridgeBuilt { unit, at });
+            } else {
+                works.fort += 1;
+                let level = works.fort;
+                events.push(Event::Fortified { unit, at, level });
+            }
+        }
+    }
+
+    fn resolve_supply(&mut self, events: &mut Vec<Event>) {
+        // 先算完雙方的補給範圍再扣血，陣亡不會影響同一步的其他單位。
+        let areas = Side::ALL.map(|side| {
+            let mut covered = alloc::vec![false; self.map.size()];
+            for at in self.supply_area(side) {
+                covered[self.map.index(at).expect("補給範圍在地圖內")] = true;
+            }
+            covered
+        });
+        let mut starving = Vec::new();
+        for side in Side::ALL {
+            for u in &mut self.units[side.index()] {
+                if !u.is_alive() {
+                    continue;
+                }
+                let unit = UnitRef { side, id: u.id };
+                let supplied = areas[side.index()][self.map.index(u.pos).expect("單位在地圖內")];
+                if supplied {
+                    if u.cut_turns > 0 {
+                        events.push(Event::SupplyRestored { unit });
+                    }
+                    u.cut_turns = 0;
+                    continue;
+                }
+                u.cut_turns += 1;
+                if u.cut_turns == 1 {
+                    events.push(Event::SupplyLost { unit });
+                }
+                if u.cut_turns >= STARVE_AFTER {
+                    starving.push((unit, u.kind.max_hp() * STARVE_PERCENT / 100));
+                }
+            }
+        }
+        for (unit, amount) in starving {
+            events.push(Event::Starved { unit, amount });
+            self.lose_hp(unit, amount, events);
         }
     }
 
@@ -442,8 +600,15 @@ impl Game {
         }
     }
 
-    fn update_known_owners(&mut self) {
+    fn update_knowledge(&mut self) {
         for side in Side::ALL {
+            let seen: Vec<(Hex, Works)> = self
+                .works
+                .iter()
+                .filter(|(at, _)| self.is_visible(side, **at))
+                .map(|(&at, &w)| (at, w))
+                .collect();
+            self.known_works[side.index()].extend(seen);
             for i in 0..self.owners.len() {
                 if self.is_visible(side, self.map.cities()[i]) {
                     self.known[side.index()][i] = self.owners[i];

@@ -1,6 +1,6 @@
-//! 一場寫死命令的小型對戰，逐回合印出地圖與事件。
+//! 兩場寫死命令的小型對戰，逐回合印出地圖與事件。
 //!
-//! 執行：`cargo run --example skirmish`
+//! 執行：`cargo run --example battles`
 
 use game_core::*;
 
@@ -20,6 +20,20 @@ fn hit(unit: u16, (col, row): (u8, u8)) -> Order {
     Order {
         unit,
         command: Command::Attack(at(col, row)),
+    }
+}
+
+fn dig(unit: u16) -> Order {
+    Order {
+        unit,
+        command: Command::Fortify,
+    }
+}
+
+fn build(unit: u16, (col, row): (u8, u8)) -> Order {
+    Order {
+        unit,
+        command: Command::BuildBridge(at(col, row)),
     }
 }
 
@@ -57,6 +71,7 @@ fn draw(game: &Game) {
                 Terrain::Plain => ".",
                 Terrain::Forest => "f",
                 Terrain::Mountain => "^",
+                Terrain::River if game.works(here).bridge => "#",
                 Terrain::River => "~",
                 Terrain::Road => "=",
                 Terrain::City if here == map.hq(Side::Red) => "HR",
@@ -104,6 +119,21 @@ fn describe(game: &Game, event: &Event) -> String {
         Event::CityCaptured { city, by } => {
             format!("{} 占領城市 {}", side_name(*by), cell(*city))
         }
+        Event::Fortified { unit, at, level } => {
+            format!(
+                "{} 在 {} 築工事，等級 {level}",
+                label(game, *unit),
+                cell(*at)
+            )
+        }
+        Event::BridgeBuilt { unit, at } => {
+            format!("{} 在 {} 架好橋", label(game, *unit), cell(*at))
+        }
+        Event::SupplyLost { unit } => format!("{} 失去補給", label(game, *unit)),
+        Event::SupplyRestored { unit } => format!("{} 恢復補給", label(game, *unit)),
+        Event::Starved { unit, amount } => {
+            format!("{} 因斷補給損失 {amount}", label(game, *unit))
+        }
         Event::GameEnded(Outcome::Headquarters(s)) => {
             format!("{} 守住敵方總部，立即獲勝", side_name(*s))
         }
@@ -116,7 +146,13 @@ fn status(game: &Game) {
     for side in Side::ALL {
         let units: Vec<String> = game
             .living(side)
-            .map(|u| format!("{} {}", label(game, UnitRef { side, id: u.id }), u.hp))
+            .map(|u| {
+                let name = label(game, UnitRef { side, id: u.id });
+                match u.cut_turns {
+                    0 => format!("{name} {}", u.hp),
+                    n => format!("{name} {}（斷補給 {n}）", u.hp),
+                }
+            })
             .collect();
         println!(
             "{} {} 分｜{}",
@@ -127,12 +163,40 @@ fn status(game: &Game) {
     }
 }
 
-fn main() {
-    let map = Map::parse(include_str!("../../../maps/skirmish.txt")).expect("內附地圖有效");
-    let unit = |kind, (c, r)| Placement {
+fn unit(kind: Kind, (col, row): (u8, u8)) -> Placement {
+    Placement {
         kind,
-        pos: at(c, r),
-    };
+        pos: at(col, row),
+    }
+}
+
+fn play(title: &str, mut game: Game, script: &[[Vec<Order>; 2]]) {
+    println!("\n===== {title} =====\n\n開局");
+    draw(&game);
+    status(&game);
+    for [red, blue] in script {
+        let events = game.step([red, blue]).expect("對戰尚未結束");
+        println!("\n第 {} 回合", game.turns_played());
+        for event in &events {
+            println!("  {}", describe(&game, event));
+        }
+        draw(&game);
+        status(&game);
+    }
+    println!("\n最終狀態雜湊 {:016x}", game.state_hash());
+}
+
+fn main() {
+    println!("圖例：. 平原　f 森林　^ 山地　~ 河流　# 橋　= 道路　C 城市");
+    println!("　　　HR/HB 總部　R0 紅軍　b0 藍軍");
+    println!("座標是（欄,列），奇數列右移半格。");
+    skirmish();
+    bridgehead();
+}
+
+/// 搶格、落空、夾擊與占領總部。
+fn skirmish() {
+    let map = Map::parse(include_str!("../../../maps/skirmish.txt")).expect("內附地圖有效");
     let red = [
         unit(Kind::Armor, (3, 1)),
         unit(Kind::Infantry, (2, 1)),
@@ -143,7 +207,7 @@ fn main() {
         unit(Kind::Recon, (6, 2)),
         unit(Kind::Infantry, (5, 4)),
     ];
-    let mut game = Game::new(map, [&red, &blue], 38).expect("部署有效");
+    let game = Game::new(map, [&red, &blue], 38).expect("部署有效");
 
     let script: [[Vec<Order>; 2]; 7] = [
         // 裝甲先到城市 (4,2)，偵察晚一步被擋下。
@@ -188,18 +252,38 @@ fn main() {
         [vec![hit(0, (5, 4))], vec![hit(2, (6, 4))]],
     ];
 
-    println!("圖例：. 平原　f 森林　^ 山地　= 道路　C 城市　HR/HB 總部　R0 紅軍　b0 藍軍");
-    println!("座標是（欄,列），奇數列右移半格。\n\n開局");
-    draw(&game);
-    status(&game);
-    for [red, blue] in &script {
-        let events = game.step([red, blue]).expect("對戰尚未結束");
-        println!("\n第 {} 回合", game.turns_played());
-        for event in &events {
-            println!("  {}", describe(&game, event));
-        }
-        draw(&game);
-        status(&game);
-    }
-    println!("\n最終狀態雜湊 {:016x}", game.state_hash());
+    play("一、小型遭遇戰", game, &script);
+}
+
+/// 紅軍架橋過河，藍軍偵察占住橋，切斷對岸的補給。
+fn bridgehead() {
+    let map = Map::parse(include_str!("../../../maps/bridgehead.txt")).expect("內附地圖有效");
+    let red = [unit(Kind::Engineer, (2, 1)), unit(Kind::Armor, (1, 1))];
+    let blue = [unit(Kind::Recon, (8, 2)), unit(Kind::Infantry, (7, 1))];
+    let game = Game::new(map, [&red, &blue], 7).expect("部署有效");
+    let script: [[Vec<Order>; 2]; 10] = [
+        [vec![build(0, (3, 1))], vec![dig(1)]],
+        [
+            vec![
+                go(0, &[(3, 1), (4, 1), (5, 1)]),
+                go(1, &[(2, 1), (3, 1), (4, 1)]),
+            ],
+            vec![],
+        ],
+        // 偵察從南側繞到橋上。
+        [
+            vec![dig(0)],
+            vec![go(0, &[(7, 2), (6, 2), (5, 2), (4, 2), (3, 1)])],
+        ],
+        [vec![dig(0)], vec![go(1, &[(6, 1)])]],
+        // 裝甲沒有回頭，補給持續惡化。
+        [vec![go(1, &[(5, 0), (6, 0)])], vec![hit(1, (5, 1))]],
+        [vec![hit(1, (6, 1))], vec![hit(1, (5, 1))]],
+        [vec![go(1, &[(5, 0), (4, 0)])], vec![hit(1, (5, 1))]],
+        // 回頭清除橋上的偵察。
+        [vec![hit(1, (3, 1))], vec![]],
+        [vec![hit(1, (3, 1))], vec![]],
+        [vec![hit(1, (3, 1))], vec![]],
+    ];
+    play("二、橋頭堡被切斷", game, &script);
 }

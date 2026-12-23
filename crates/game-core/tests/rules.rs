@@ -99,15 +99,29 @@ fn every_unit_can_enter_any_passable_terrain() {
     use Terrain::*;
     for kind in Kind::ALL {
         for t in [Plain, Forest, Mountain, Road, City] {
-            assert!(kind.move_cost(t).unwrap() <= kind.move_points());
+            assert!(kind.move_cost(t, false).unwrap() <= kind.move_points());
         }
-        assert_eq!(kind.move_cost(River), None);
+        assert_eq!(kind.move_cost(River, false), None);
+        assert!(kind.move_cost(River, true).unwrap() <= kind.move_points());
     }
 }
 
 #[test]
 fn damage_matches_hand_calculation() {
     use Kind::*;
+    let damage = |kind, hp, target, terrain, roll| {
+        let strike = Strike {
+            kind,
+            hp,
+            weakened: false,
+        };
+        let cover = Cover {
+            kind: target,
+            terrain,
+            fort: 0,
+        };
+        game_core::damage(strike, cover, roll)
+    };
     // 24 × 60 / (28 + 30) = 24.8
     assert_eq!(damage(Infantry, 100, Infantry, Terrain::Plain, 1000), 24);
     // 28 × 1.6 = 44.8；1440 / 74.8 = 19.25
@@ -354,7 +368,7 @@ fn shipped_maps_are_symmetric_and_connected() {
                     q: seen[i].q + dq,
                     r: seen[i].r + dr,
                 };
-                if map.enter_cost(Kind::Armor, next).is_some() && !seen.contains(&next) {
+                if map.terrain(next).is_some_and(|t| t != Terrain::River) && !seen.contains(&next) {
                     seen.push(next);
                 }
             }
