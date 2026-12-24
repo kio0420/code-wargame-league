@@ -82,3 +82,31 @@ fn damaged_replays_are_refused() {
         assert!(!ok && text.contains(expected), "{text}");
     }
 }
+
+#[test]
+fn reports_and_diagnosis_are_printed() {
+    let (ok, text) = wargame(&["run", "builtin:recruit", "builtin:raider", "--report"]);
+    assert!(ok, "{text}");
+    for part in [
+        "戰報",
+        "這是本場最大的優勢變化",
+        "紅方診斷",
+        "藍方診斷",
+        "敗給：",
+        "運算量：平均",
+    ] {
+        assert!(text.contains(part), "缺少 {part}：{text}");
+    }
+    let (ok, text) = wargame(&["diagnose", "builtin:recruit", "--seeds", "1"]);
+    assert!(ok, "{text}");
+    for part in [
+        "共 20 場",
+        "對進攻型對手：",
+        "對防守型對手：",
+        "陣亡地點：",
+        "--map maps/",
+    ] {
+        assert!(text.contains(part), "缺少 {part}：{text}");
+    }
+    assert!(!wargame(&["diagnose", "builtin:recruit", "--seeds", "0"]).0);
+}

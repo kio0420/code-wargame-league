@@ -1,6 +1,6 @@
 //! 重播播放器：載入時重算並驗證整場，之後可以跳到任何回合、切換視角。
 use game_core::*;
-use replay::{Error, Mismatch, Playback, Reason, Replay};
+use replay::{Diagnosis, Error, Mismatch, Playback, Reason, Replay, Report};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use wargame_sdk::{INFLUENCE_RANGE, power};
@@ -75,7 +75,18 @@ pub fn open(file: &str, maps: &[NamedMap]) -> Result<(Playback, Value), String> 
             })
         })
         .collect();
+    let report = Report::new(&playback);
+    let moments = report
+        .moments
+        .iter()
+        .map(|m| json!({ "from": m.from, "to": m.to, "text": m.text }));
     let info = json!({
+        "report": {
+            "headline": report.headline,
+            "moments": moments.collect::<Vec<_>>(),
+            "advantage": report.advantage,
+            "diagnosis": Side::ALL.map(|s| Diagnosis::new(&playback, s).lines(true)),
+        },
         "id": replay::id(&file),
         "map": name,
         "info": describe_map(&map),

@@ -138,6 +138,18 @@ export interface ReplayInfo {
   forfeits: [Forfeit | null, Forfeit | null];
   winner: Side | null;
   outcome: State['outcome'];
+  report: Report;
+}
+
+/** 計算方式見 docs/REPORT.md。 */
+export interface Report {
+  headline: string;
+  /** 第 from 回合結束後，到第 to 回合結束為止。 */
+  moments: { from: number; to: number; text: string }[];
+  /** 每回合結束後的優勢，正數是紅方領先。 */
+  advantage: number[];
+  /** 給作者的診斷，依紅、藍排列。 */
+  diagnosis: [string[], string[]];
 }
 
 interface Exports extends WebAssembly.Exports {

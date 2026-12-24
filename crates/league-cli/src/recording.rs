@@ -5,7 +5,7 @@ use bot_host::{Failure, MatchRecord};
 use game_core::{Map, Order, Side};
 use replay::{MAX_BYTES, Mismatch, Reason, Replay};
 
-use crate::{CROSSING, VALLEY, read_map, submission};
+use crate::{CROSSING, VALLEY, diagnose, read_map, submission};
 
 /// 回傳重播編號。
 pub fn save(path: &Path, map: &Map, record: &MatchRecord) -> Result<String, String> {
@@ -50,10 +50,12 @@ pub fn check(path: &str, map: Option<&str>) -> Result<(), String> {
         Some(Side::Blue) => println!("藍方獲勝"),
         None => println!("平手"),
     }
+    diagnose::print_report(&playback);
+    diagnose::print_diagnosis(&playback);
     Ok(())
 }
 
-fn reason(failure: &Failure) -> Reason {
+pub fn reason(failure: &Failure) -> Reason {
     match failure {
         Failure::OutOfFuel => Reason::OutOfFuel,
         Failure::StackOverflow => Reason::StackOverflow,

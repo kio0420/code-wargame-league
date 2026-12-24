@@ -116,6 +116,11 @@ function Player({ engine, info, id, startTurn, go }: Omit<Props, 'id'> & { id: s
   const [speed, setSpeed] = useState(1);
   const [playback, setPlayback] = useState<Playback | null>(null);
   const [notice, setNotice] = useState('');
+  /** 戰報會透露結果，所以看完之前先收起來。 */
+  const [open, setOpen] = useState(turn === last);
+  useEffect(() => {
+    if (turn === last) setOpen(true);
+  }, [turn, last]);
 
   const maxHp = useMemo(
     () => Object.fromEntries(engine.rules().kinds.map((k) => [k.kind, k.hp])) as Record<Kind, number>,
@@ -126,11 +131,8 @@ function Player({ engine, info, id, startTurn, go }: Omit<Props, 'id'> & { id: s
     () => frame.events.map((e) => describe(e, view === 'all' ? null : view)).filter((l): l is LogLine => l !== null),
     [frame, view],
   );
-  /** 有單位被殲滅或城市易手的回合。 */
-  const moments = useMemo(
-    () => info.turns.flatMap((t, n) => (t.lost[0] + t.lost[1] + t.captured > 0 ? [n] : [])),
-    [info],
-  );
+  const { moments } = info.report;
+  const moment = moments.find((m) => turn > m.from && turn <= m.to);
 
   // 網址跟著回合改變，可以直接分享某個時刻。播放中不更新，避免塞滿瀏覽紀錄。
   useEffect(() => {
@@ -199,8 +201,9 @@ function Player({ engine, info, id, startTurn, go }: Omit<Props, 'id'> & { id: s
   };
 
   const [red, blue] = info.turns[turn]!.scores;
-  const before = moments.filter((m) => m < turn).at(-1);
-  const after = moments.find((m) => m > turn);
+  // 跳到關鍵時刻開始之前，按播放就能看到經過。
+  const before = moments.filter((m) => m.from < turn).at(-1);
+  const after = moments.find((m) => m.from > turn);
   return (
     <div className="app">
       <header>
@@ -217,6 +220,13 @@ function Player({ engine, info, id, startTurn, go }: Omit<Props, 'id'> & { id: s
 
       <aside>
         {turn === last && <Ending info={info} />}
+        <Report info={info} current={moment} open={open} onOpen={setOpen} onJump={jump} />
+        {moment && !open && (
+          <section className="moment">
+            <h2>關鍵時刻</h2>
+            <p>{moment.text}</p>
+          </section>
+        )}
         <section>
           <h2>視角</h2>
           <div className="commands" role="group" aria-label="視角">
@@ -246,6 +256,7 @@ function Player({ engine, info, id, startTurn, go }: Omit<Props, 'id'> & { id: s
             ? <p>{turn === 0 ? '雙方完成部署。按播放開始。' : '沒有戰鬥或占領。'}</p>
             : <ul>{lines.map((l, i) => <li key={i} className={l.tone}>{l.text}</li>)}</ul>}
         </section>
+        <Diagnosis info={info} />
         <section>
           <h2>驗證</h2>
           <p className="hint">瀏覽器已經用同一套規則重算整場，每 10 回合的紀錄都相符。</p>
@@ -259,8 +270,8 @@ function Player({ engine, info, id, startTurn, go }: Omit<Props, 'id'> & { id: s
         <button type="button" className="turns" disabled={turn === 0} onClick={() => jump(turn - 1)}>上一回合</button>
         <button type="button" className="turns main" onClick={toggle}>{playing ? '暫停' : '播放'}</button>
         <button type="button" className="turns" disabled={turn === last} onClick={() => jump(turn + 1)}>下一回合</button>
-        <button type="button" disabled={before === undefined} onClick={() => jump(before!)}>前一事件</button>
-        <button type="button" disabled={after === undefined} onClick={() => jump(after!)}>後一事件</button>
+        <button type="button" disabled={before === undefined} onClick={() => jump(before!.from)}>前一時刻</button>
+        <button type="button" disabled={after === undefined} onClick={() => jump(after!.from)}>後一時刻</button>
         <button type="button" onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!)}>速度 {speed}×</button>
         {id !== 'file' && !EMBEDDED && <button type="button" onClick={() => void share()}>複製網址</button>}
       </footer>
@@ -268,7 +279,51 @@ function Player({ engine, info, id, startTurn, go }: Omit<Props, 'id'> & { id: s
   );
 }
 
-/** 時間軸。上排是紅軍的損失（方形），下排是藍軍的損失（圓形），中間是城市易手。 */
+interface ReportProps {
+  info: ReplayInfo;
+  current: ReplayInfo['report']['moments'][number] | undefined;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  onJump: (turn: number) => void;
+}
+
+function Report({ info, current, open, onOpen, onJump }: ReportProps) {
+  const { headline, moments } = info.report;
+  return (
+    <details open={open} onToggle={(e) => onOpen(e.currentTarget.open)}>
+      <summary>戰報{!open && <small>（會透露結果）</small>}</summary>
+      <p>{headline}</p>
+      {moments.length > 0 ? (
+        <ol className="moments" aria-label="關鍵時刻">
+          {moments.map((m) => (
+            <li key={m.from}>
+              <button type="button" aria-current={m === current} onClick={() => onJump(m.from)}>{m.text}</button>
+            </li>
+          ))}
+        </ol>
+      ) : <p className="hint">雙方差距沒有明顯變化，沒有關鍵時刻。</p>}
+    </details>
+  );
+}
+
+function Diagnosis({ info }: { info: ReplayInfo }) {
+  return (
+    <details>
+      <summary>給作者的診斷</summary>
+      {info.report.diagnosis.map((lines, i) => (
+        <div key={i} className="diagnosis">
+          <h3>{SIDE[i ? 'blue' : 'red']}</h3>
+          <ul>{lines.map((line) => <li key={line}>{line}</li>)}</ul>
+        </div>
+      ))}
+    </details>
+  );
+}
+
+/**
+ * 時間軸。上排是紅軍的損失（方形），下排是藍軍的損失（圓形）。
+ * 中間的曲線是優勢，往上是紅軍領先；只畫到目前的回合，不透露之後的發展。
+ */
 function Timeline({ info, turn, onChange }: { info: ReplayInfo; turn: number; onChange: (turn: number) => void }) {
   const last = info.turns.length - 1;
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -282,12 +337,26 @@ function Timeline({ info, turn, onChange }: { info: ReplayInfo; turn: number; on
       el.height = Math.round(h * ratio);
       const ctx = el.getContext('2d')!;
       ctx.scale(ratio, ratio);
+      const at = (n: number) => 8 + (n / Math.max(1, last)) * (w - 16);
+      const middle = h / 2;
+      const { advantage, moments } = info.report;
+      ctx.fillStyle = 'rgba(241,234,214,.13)';
+      for (const m of moments) ctx.fillRect(at(m.from), 0, at(m.to) - at(m.from), h);
+      const most = Math.max(200, ...advantage.map(Math.abs));
+      const height = (n: number) => (advantage[n]! / most) * (middle - 10);
+      for (const [color, side] of [['#e06a5e', 1], ['#6fa8e0', -1]] as const) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(at(0), middle);
+        for (let n = 0; n <= turn; n++) ctx.lineTo(at(n), middle - side * Math.max(0, side * height(n)));
+        ctx.lineTo(at(turn), middle);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#66736a';
+      ctx.fillRect(8, middle - 0.5, w - 16, 1);
       info.turns.forEach((t, n) => {
-        const x = 8 + (n / Math.max(1, last)) * (w - 16);
-        if (t.captured) {
-          ctx.fillStyle = '#c3bfa9';
-          ctx.fillRect(x - 1, h / 2 - 3, 2, 6);
-        }
+        const x = at(n);
+        
         const size = (lost: number) => 4 + Math.min(lost, 3);
         if (t.lost[0]) {
           ctx.fillStyle = '#e06a5e';
@@ -304,7 +373,7 @@ function Timeline({ info, turn, onChange }: { info: ReplayInfo; turn: number; on
     const watch = new ResizeObserver(draw);
     watch.observe(el);
     return () => watch.disconnect();
-  }, [info, last]);
+  }, [info, last, turn]);
   return (
     <div className="timeline">
       <canvas ref={canvas} aria-hidden="true" />
@@ -318,7 +387,7 @@ function Timeline({ info, turn, onChange }: { info: ReplayInfo; turn: number; on
         disabled={last === 0}
         onChange={(e) => onChange(Number(e.target.value))}
       />
-      <small>紅方塊是紅軍損失，藍圓點是藍軍損失，直線是城市易手。</small>
+      <small>曲線往上是紅軍占優，往下是藍軍占優。方塊與圓點是紅、藍軍的損失，亮底是關鍵時刻。</small>
     </div>
   );
 }

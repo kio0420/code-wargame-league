@@ -79,30 +79,40 @@ impl Replay {
 
     fn simulate(&self, map: &Map) -> Result<Playback, Mismatch> {
         let [red, blue] = &self.forces;
-        let game =
-            Game::new(map.clone(), [red, blue], self.seed).map_err(|_| Mismatch::Deployment)?;
+        Playback::run(map, self.seed, [red, blue], &self.turns, self.forfeits)
+    }
+}
+
+impl Playback {
+    /// 由命令重算整場，保留每回合的局面與事件。
+    pub fn run(
+        map: &Map,
+        seed: u64,
+        forces: [&[Placement]; 2],
+        turns: &[[Vec<Order>; 2]],
+        forfeits: [Option<Reason>; 2],
+    ) -> Result<Playback, Mismatch> {
+        let game = Game::new(map.clone(), forces, seed).map_err(|_| Mismatch::Deployment)?;
         let mut games = vec![game];
         let mut events = vec![];
-        for [red, blue] in &self.turns {
+        for [red, blue] in turns {
             let mut game = games[games.len() - 1].clone();
             events.push(game.step([red, blue]).map_err(|_| Mismatch::Ending)?);
             games.push(game);
         }
         // 不是正常打完，就是有人失敗。
         let finished = games[games.len() - 1].outcome().is_some();
-        let forfeited = self.forfeits.iter().any(Option::is_some);
+        let forfeited = forfeits.iter().any(Option::is_some);
         if finished == forfeited {
             return Err(Mismatch::Ending);
         }
         Ok(Playback {
             games,
             events,
-            forfeits: self.forfeits,
+            forfeits,
         })
     }
-}
 
-impl Playback {
     pub fn last(&self) -> &Game {
         &self.games[self.games.len() - 1]
     }

@@ -3,9 +3,11 @@
 //! 檔案可能來自任何人：解碼器遇到任何位元組都只會回傳錯誤，不會 panic。
 mod format;
 mod playback;
+mod report;
 
 pub use format::{Error, MAX_BYTES, Reason, Replay};
 pub use playback::{Mismatch, Playback};
+pub use report::{CITY_VALUE, Diagnosis, Moment, Report, advantage};
 
 use sha2::{Digest, Sha256};
 

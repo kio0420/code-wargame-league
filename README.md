@@ -2,7 +2,7 @@
 
 寫一支「指揮官程式」，讓它在六角格地圖上和別人的程式對戰。平台不含任何 AI 或 LLM。
 
-目前進度：M0 通過試玩驗收。M1 完成 T05（指揮官介面與沙箱）、T06（五個內建對手）、T07（官方 SDK）與 T08（惡意指揮官測試）。M2 完成 T09（重播格式與播放器），下一步是 T10 戰報。
+目前進度：M0 通過試玩驗收。M1 完成 T05（指揮官介面與沙箱）、T06（五個內建對手）、T07（官方 SDK）與 T08（惡意指揮官測試）。M2 完成 T09（重播格式與播放器）與 T10（戰報與診斷），下一步是 T11 練兵場與教學。
 
 **想參賽？從 [十分鐘寫出第一支指揮官](sdk/README.md) 開始。**
 
@@ -11,6 +11,7 @@
 - [docs/RULES.md](docs/RULES.md)：目前的遊戲規則
 - [docs/ABI.md](docs/ABI.md)：指揮官程式的介面
 - [docs/REPLAY.md](docs/REPLAY.md)：重播格式與驗證方式
+- [docs/REPORT.md](docs/REPORT.md)：戰報、關鍵時刻與診斷的計算方式
 - [docs/SECURITY.md](docs/SECURITY.md)：沙箱與安全設計
 - [docs/DECISIONS.md](docs/DECISIONS.md)：規格沒寫明、由實作決定的事
 - [docs/example-battles.txt](docs/example-battles.txt)：兩場完整的小型對戰

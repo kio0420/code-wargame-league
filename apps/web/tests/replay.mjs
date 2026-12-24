@@ -50,7 +50,17 @@ async function watch(name, options) {
   await shot('red');
   await button('藍軍').click();
   assert.equal(await hash(), twelve, '切換視角不影響局面');
-  await button('後一事件').click();
+  
+  // 戰報在看完之前收起來；跳到關鍵時刻會停在開始之前，下一回合就顯示說明。
+  assert.equal(await page.getByRole('list', { name: '關鍵時刻' }).isVisible(), false);
+  await page.getByLabel('回合', { exact: true }).fill('0');
+  await button('後一時刻').click();
+  await turn(1);
+  await button('下一回合').click();
+  await page.getByRole('heading', { name: '關鍵時刻' }).waitFor();
+  await shot('moment');
+  await page.getByLabel('回合', { exact: true }).fill('12');
+  await turn(12);
 
   // 固定網址直接打開同一回合。
   const other = await context.newPage();
@@ -64,7 +74,13 @@ async function watch(name, options) {
   await button('播放').click();
   await page.getByRole('heading', { name: '藍軍獲勝' }).waitFor();
   await button('播放').waitFor();
+  await page.getByText('提前獲勝').waitFor();
   await shot('end');
+  await page.getByText('給作者的診斷').click();
+  await page.getByText('敗給：').first().waitFor();
+  await page.getByRole('list', { name: '關鍵時刻' }).getByRole('button').last().click();
+  await turn(19);
+  await shot('report');
 
   // 從電腦開啟檔案；內容被更動時要拒絕。
   await button('其他重播').click();

@@ -1,4 +1,5 @@
 //! `wargame`：檢查指揮官、在本機對戰、查看二進位訊息。
+mod diagnose;
 mod json;
 mod precheck;
 mod project;
@@ -27,16 +28,22 @@ const HELP: &str = "\
   wargame check <bot.wasm 或資料夾>
       檢查指揮官能不能參賽。資料夾會一併檢查 manifest.toml 與原始碼，例如 bots/my-name。
 
-  wargame run <紅方.wasm> <藍方.wasm> [--map 地圖檔] [--seed 數字] [--replay 檔案] [--json] [--dump 資料夾]
+  wargame run <紅方.wasm> <藍方.wasm> [--map 地圖檔] [--seed 數字] [--report] [--replay 檔案] [--json] [--dump 資料夾]
+
       讓兩個指揮官打一場。檔案也可以換成內建對手，例如 builtin:charge。
       --map   預設是內建的河谷地圖
       --seed  預設是 1，相同種子的結果必定相同
+      --report 印出戰報，以及不合法命令、損失與運算量的診斷
       --replay 把重播存成檔案，可以在網頁上播放
       --json  輸出完整紀錄，包含每回合命令、fuel 與狀態雜湊
       --dump  把每回合送給指揮官的輸入與收到的命令存成檔案，供除錯使用
 
   wargame replay <檔案> [--map 地圖檔]
-      重算重播並驗證內容沒有被更動。
+      重算重播並驗證內容沒有被更動，再印出戰報。
+
+  wargame diagnose <bot.wasm> [--seeds 數字]
+      和所有內建對手對戰，統計對進攻型與防守型的勝率、失誤與損失。
+      --seeds 每張地圖用幾個種子，預設是 3
 
   wargame builtin
       列出內建對手。
@@ -46,33 +53,46 @@ const HELP: &str = "\
 ";
 
 /// 不必編譯就能使用的對手，由 `bots/_builtin/build.sh` 產生。
-const BUILTIN: [(&str, &str, &[u8]); 5] = [
-    (
-        "recruit",
-        "新兵：隨機合法命令",
-        include_bytes!("../../../bots/_builtin/wasm/recruit.wasm"),
-    ),
-    (
-        "charge",
-        "衝鋒：全軍直取總部",
-        include_bytes!("../../../bots/_builtin/wasm/charge.wasm"),
-    ),
-    (
-        "turtle",
-        "烏龜：固守總部與附近城市",
-        include_bytes!("../../../bots/_builtin/wasm/turtle.wasm"),
-    ),
-    (
-        "raider",
-        "斷糧：奪城並切斷補給",
-        include_bytes!("../../../bots/_builtin/wasm/raider.wasm"),
-    ),
-    (
-        "staff",
-        "參謀：影響力地圖加有限搜尋",
-        include_bytes!("../../../bots/_builtin/wasm/staff.wasm"),
-    ),
+const BUILTIN: [Builtin; 5] = [
+    Builtin {
+        name: "recruit",
+        about: "新兵：隨機合法命令",
+        style: "其他",
+        wasm: include_bytes!("../../../bots/_builtin/wasm/recruit.wasm"),
+    },
+    Builtin {
+        name: "charge",
+        about: "衝鋒：全軍直取總部",
+        style: "進攻型",
+        wasm: include_bytes!("../../../bots/_builtin/wasm/charge.wasm"),
+    },
+    Builtin {
+        name: "turtle",
+        about: "烏龜：固守總部與附近城市",
+        style: "防守型",
+        wasm: include_bytes!("../../../bots/_builtin/wasm/turtle.wasm"),
+    },
+    Builtin {
+        name: "raider",
+        about: "斷糧：奪城並切斷補給",
+        style: "進攻型",
+        wasm: include_bytes!("../../../bots/_builtin/wasm/raider.wasm"),
+    },
+    Builtin {
+        name: "staff",
+        about: "參謀：影響力地圖加有限搜尋",
+        style: "其他",
+        wasm: include_bytes!("../../../bots/_builtin/wasm/staff.wasm"),
+    },
 ];
+
+struct Builtin {
+    name: &'static str,
+    about: &'static str,
+    /// 診斷時用來分組，見 `diagnose::STYLES`。
+    style: &'static str,
+    wasm: &'static [u8],
+}
 
 const VALLEY: &str = include_str!("../../../maps/valley.txt");
 const CROSSING: &str = include_str!("../../../maps/crossing.txt");
@@ -118,9 +138,14 @@ fn run(args: Vec<String>) -> Result<(), String> {
         }
         ["replay", path] => recording::check(path, None),
         ["replay", path, "--map", map] => recording::check(path, Some(map)),
+        ["diagnose", path] => diagnose::many(path, 3),
+        ["diagnose", path, "--seeds", n] => {
+            let seeds = n.parse().map_err(|_| "--seeds 必須是整數")?;
+            diagnose::many(path, seeds)
+        }
         ["builtin"] => {
-            for (name, about, _) in BUILTIN {
-                println!("builtin:{name:8} {about}");
+            for b in &BUILTIN {
+                println!("builtin:{:8} {}", b.name, b.about);
             }
             Ok(())
         }
@@ -138,6 +163,7 @@ struct Options<'a> {
     map: Option<&'a str>,
     seed: u64,
     json: bool,
+    report: bool,
     dump: Option<PathBuf>,
     replay: Option<PathBuf>,
 }
@@ -145,7 +171,7 @@ struct Options<'a> {
 impl<'a> Options<'a> {
     fn parse(args: &[&'a str]) -> Result<Self, String> {
         let mut bots = vec![];
-        let (mut map, mut seed, mut json) = (None, 1, false);
+        let (mut map, mut seed, mut json, mut report) = (None, 1, false, false);
         let (mut dump, mut replay) = (None, None);
         let mut args = args.iter();
         while let Some(&arg) = args.next() {
@@ -160,9 +186,13 @@ impl<'a> Options<'a> {
                 "--dump" => dump = Some(value()?.into()),
                 "--replay" => replay = Some(value()?.into()),
                 "--json" => json = true,
+                "--report" => report = true,
                 _ if arg.starts_with('-') => return Err(format!("沒有 {arg} 這個選項")),
                 _ => bots.push(arg),
             }
+        }
+        if json && report {
+            return Err("--json 與 --report 只能選一個".into());
         }
         let bots = bots
             .try_into()
@@ -172,6 +202,7 @@ impl<'a> Options<'a> {
             map,
             seed,
             json,
+            report,
             dump,
             replay,
         })
@@ -187,33 +218,38 @@ fn read_map(path: &str) -> Result<Map, String> {
     Map::parse(&text).map_err(|e| format!("地圖檔有誤：{e:?}"))
 }
 
+fn load(sandbox: &Sandbox, path: &str) -> Result<Commander, String> {
+    let wasm = match path.strip_prefix("builtin:") {
+        Some(name) => BUILTIN
+            .iter()
+            .find(|b| b.name == name)
+            .ok_or(format!("沒有內建對手 {name}，請用 wargame builtin 查看"))?
+            .wasm
+            .to_vec(),
+        None => {
+            precheck::check(path)?;
+            read(path)?
+        }
+    };
+    sandbox.load(&wasm).map_err(|e| format!("{path}：{e}"))
+}
+
+fn play_error(e: PlayError) -> String {
+    match e {
+        PlayError::BadMap => "這張地圖的雙方部署區重疊，不能用於程式對戰".into(),
+        PlayError::Infra(why) => format!("這場作廢，請重跑：{}", why.0),
+    }
+}
+
 fn fight(options: &Options) -> Result<(), String> {
     let map = match options.map {
         Some(path) => read_map(path)?,
         None => Map::parse(VALLEY).map_err(|e| format!("內建地圖有誤：{e:?}"))?,
     };
     let sandbox = Sandbox::new().map_err(|e| e.0)?;
-    let load = |path: &str| -> Result<Commander, String> {
-        let wasm = match path.strip_prefix("builtin:") {
-            Some(name) => BUILTIN
-                .iter()
-                .find(|b| b.0 == name)
-                .ok_or(format!("沒有內建對手 {name}，請用 wargame builtin 查看"))?
-                .2
-                .to_vec(),
-            None => {
-                precheck::check(path)?;
-                read(path)?
-            }
-        };
-        sandbox.load(&wasm).map_err(|e| format!("{path}：{e}"))
-    };
     let [red, blue] = options.bots;
-    let (red, blue) = (load(red)?, load(blue)?);
-    let record = play(&sandbox, &map, [&red, &blue], options.seed).map_err(|e| match e {
-        PlayError::BadMap => "這張地圖的雙方部署區重疊，不能用於程式對戰".into(),
-        PlayError::Infra(why) => format!("這場作廢，請重跑：{}", why.0),
-    })?;
+    let (red, blue) = (load(&sandbox, red)?, load(&sandbox, blue)?);
+    let record = play(&sandbox, &map, [&red, &blue], options.seed).map_err(play_error)?;
     if let Some(folder) = &options.dump {
         dump(folder, &map, &record)?;
     }
@@ -227,6 +263,9 @@ fn fight(options: &Options) -> Result<(), String> {
         summary(&record);
         if let Some(id) = saved {
             println!("重播編號：{id}");
+        }
+        if options.report {
+            diagnose::one(&map, &record)?;
         }
     }
     Ok(())
