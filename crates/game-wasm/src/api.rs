@@ -1,14 +1,14 @@
-//! JSON 請求與回應。玩家固定是紅方；回應只包含玩家看得到的資訊，對戰結束後才公開全圖。
+//! JSON 請求與回應。真人固定是紅方；回應只包含玩家看得到的資訊，對戰結束後才公開全圖。
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use game_core::*;
-use replay::Playback;
+use replay::{Playback, Replay};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::path::Paths;
-use crate::{practice, viewer};
+use crate::{lesson::Lesson, practice, viewer};
 
 const ME: Side = Side::Red;
 
@@ -22,10 +22,26 @@ enum Request {
     Map {
         map: String,
     },
+    /// 指揮官在部署前收到的輸入。
+    InitInput {
+        map: String,
+        seed: u32,
+        side: SideDto,
+    },
+    /// `enemy` 是藍方指揮官輸出的部署；沒有就由練習對手代打。
     New {
         map: String,
-        force: Vec<PlacementDto>,
+        force: ForceDto,
         seed: u32,
+        enemy: Option<String>,
+    },
+    /// 開始一堂教學課，編號從 1 開始。
+    Lesson {
+        number: usize,
+    },
+    /// 指揮官在下一回合收到的輸入。
+    TurnInput {
+        side: SideDto,
     },
     Reach {
         unit: u16,
@@ -34,9 +50,13 @@ enum Request {
         unit: u16,
         at: Cell,
     },
+    /// `enemy` 是藍方指揮官輸出的命令。
     Step {
-        orders: Vec<OrderDto>,
+        orders: OrdersDto,
+        enemy: Option<String>,
     },
+    /// 把打完的對戰存成重播檔。
+    SaveReplay,
     /// 載入並驗證重播。
     OpenReplay {
         file: String,
@@ -111,9 +131,57 @@ enum CommandDto {
     BuildBridge { at: Cell },
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SideDto {
+    Red,
+    Blue,
+}
+
+impl From<SideDto> for Side {
+    fn from(s: SideDto) -> Self {
+        match s {
+            SideDto::Red => Side::Red,
+            SideDto::Blue => Side::Blue,
+        }
+    }
+}
+
+/// 真人的部署，或指揮官輸出的位元組（十六進位）。
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ForceDto {
+    Bot(String),
+    Human(Vec<PlacementDto>),
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OrdersDto {
+    Bot(String),
+    Human(Vec<OrderDto>),
+}
+
+/// 進行中的對戰，保留重建重播需要的內容。
+struct Match {
+    game: Game,
+    seed: u64,
+    forces: [Vec<Placement>; 2],
+    turns: Vec<[Vec<Order>; 2]>,
+    enemy: Enemy,
+}
+
+#[derive(Clone, Copy)]
+enum Enemy {
+    Practice,
+    /// 每回合由呼叫端提供輸出。
+    Bot,
+    Lesson(&'static Lesson),
+}
+
 #[derive(Default)]
 pub struct Session {
-    game: Option<Game>,
+    current: Option<Match>,
     replay: Option<Playback>,
 }
 
@@ -134,23 +202,68 @@ impl Session {
         match request {
             Request::Rules => Ok(rules()),
             Request::Map { map } => Ok(describe_map(&parse_map(&map)?)),
-            Request::New { map, force, seed } => {
+            Request::InitInput { map, seed, side } => {
                 let map = parse_map(&map)?;
-                let red: Vec<Placement> = force
-                    .iter()
-                    .map(|p| {
-                        let pos = hex(p.at);
-                        let kind = p.kind.into();
-                        Placement { kind, pos }
-                    })
-                    .collect();
+                let input = bot_input::init_input(&map, u64::from(seed), side.into());
+                Ok(json!(viewer::to_hex(&input)))
+            }
+            Request::TurnInput { side } => {
+                let m = self.current.as_ref().ok_or(NO_GAME)?;
+                let input = bot_input::turn_input(&m.game, m.seed, side.into());
+                Ok(json!(viewer::to_hex(&input)))
+            }
+            Request::Lesson { number } => {
+                let lesson = Lesson::get(number).ok_or("沒有這堂課")?;
+                let game = lesson.start()?;
+                let reply = json!({
+                    "map": describe_map(game.map()),
+                    "state": state(&game),
+                    "turns": lesson.turns,
+                });
+                self.current = Some(Match {
+                    game,
+                    seed: 0,
+                    forces: [vec![], vec![]],
+                    turns: vec![],
+                    enemy: Enemy::Lesson(lesson),
+                });
+                Ok(reply)
+            }
+            Request::New {
+                map,
+                force,
+                seed,
+                enemy,
+            } => {
+                let map = parse_map(&map)?;
+                let red: Vec<Placement> = match force {
+                    ForceDto::Bot(output) => bot_force(&map, &output, Side::Red)?,
+                    ForceDto::Human(force) => force
+                        .iter()
+                        .map(|p| {
+                            let pos = hex(p.at);
+                            let kind = p.kind.into();
+                            Placement { kind, pos }
+                        })
+                        .collect(),
+                };
                 if red.is_empty() {
                     return Err("至少要部署一個單位".into());
                 }
-                let blue = practice::deploy(&map, ME.enemy());
-                let game = Game::new(map, [&red, &blue], u64::from(seed)).map_err(setup_error)?;
+                let (blue, enemy) = match enemy {
+                    Some(output) => (bot_force(&map, &output, Side::Blue)?, Enemy::Bot),
+                    None => (practice::deploy(&map, Side::Blue), Enemy::Practice),
+                };
+                let seed = u64::from(seed);
+                let game = Game::new(map, [&red, &blue], seed).map_err(setup_error)?;
                 let state = state(&game);
-                self.game = Some(game);
+                self.current = Some(Match {
+                    game,
+                    seed,
+                    forces: [red, blue],
+                    turns: vec![],
+                    enemy,
+                });
                 Ok(json!({ "state": state }))
             }
             Request::Reach { unit } => {
@@ -163,19 +276,44 @@ impl Session {
                 let game = self.game()?;
                 Ok(forecast(game, unit, hex(at))?)
             }
-            Request::Step { orders } => {
-                let game = self.game.as_mut().ok_or(NO_GAME)?;
-                let red: Vec<Order> = orders.into_iter().map(order).collect();
-                let blue = practice::orders(game.map(), ME.enemy(), &game.observe(ME.enemy()));
+            Request::Step { orders, enemy } => {
+                let m = self.current.as_mut().ok_or(NO_GAME)?;
+                let game = &mut m.game;
+                let red = match orders {
+                    OrdersDto::Bot(output) => bot_orders(&output, Side::Red)?,
+                    OrdersDto::Human(orders) => orders.into_iter().map(order).collect(),
+                };
+                let blue = match (m.enemy, enemy) {
+                    (Enemy::Bot, Some(output)) => bot_orders(&output, Side::Blue)?,
+                    (Enemy::Bot, None) => return Err("缺少藍方的命令".into()),
+                    (Enemy::Practice, _) => {
+                        practice::orders(game.map(), Side::Blue, &game.observe(Side::Blue))
+                    }
+                    (Enemy::Lesson(lesson), _) => lesson.blue_orders(game),
+                };
                 let before = game.clone();
                 let events = game
                     .step([&red, &blue])
                     .map_err(|GameOver| "這場已經結束")?;
+                m.turns.push([red, blue]);
+                let passed = match m.enemy {
+                    Enemy::Lesson(lesson) => lesson.result(game),
+                    _ => None,
+                };
                 let events: Vec<Value> = events
                     .iter()
                     .filter_map(|e| report(&before, game, e, Some(ME)))
                     .collect();
-                Ok(json!({ "state": state(game), "events": events }))
+                Ok(json!({ "state": state(game), "events": events, "passed": passed }))
+            }
+            Request::SaveReplay => {
+                let m = self.current.as_ref().ok_or(NO_GAME)?;
+                let [red, blue] = &m.forces;
+                let map = m.game.map();
+                // 沒打完的對戰與教學都會在這裡被拒絕。
+                let replay = Replay::record(map, m.seed, [red, blue], &m.turns, [None, None])
+                    .map_err(|_| "這場還沒打完，不能存成重播")?;
+                Ok(json!(viewer::to_hex(&replay.encode())))
             }
             Request::OpenReplay { file, maps } => {
                 let (replay, info) = viewer::open(&file, &maps)?;
@@ -203,11 +341,32 @@ impl Session {
     }
 
     fn game(&self) -> Result<&Game, String> {
-        self.game.as_ref().ok_or_else(|| NO_GAME.into())
+        let current = self.current.as_ref();
+        current.map(|m| &m.game).ok_or_else(|| NO_GAME.into())
     }
 }
 
 const NO_GAME: &str = "還沒有開始對戰";
+
+const SIDE_NAMES: [&str; 2] = ["紅軍", "藍軍"];
+
+fn bot_force(map: &Map, output: &str, side: Side) -> Result<Vec<Placement>, String> {
+    let name = SIDE_NAMES[side.index()];
+    let bytes = viewer::from_hex(output).ok_or("輸出不是十六進位文字")?;
+    let force = bot_abi::decode_force(&bytes)
+        .map_err(|e| format!("{name}的程式送出格式錯誤的部署：{e:?}"))?;
+    let mut forces: [&[Placement]; 2] = [&[], &[]];
+    forces[side.index()] = &force;
+    Game::new(map.clone(), forces, 0)
+        .map_err(|e| format!("{name}的部署不合規則：{}", setup_error(e)))?;
+    Ok(force)
+}
+
+fn bot_orders(output: &str, side: Side) -> Result<Vec<Order>, String> {
+    let name = SIDE_NAMES[side.index()];
+    let bytes = viewer::from_hex(output).ok_or("輸出不是十六進位文字")?;
+    bot_abi::decode_orders(&bytes).map_err(|e| format!("{name}的程式送出格式錯誤的命令：{e:?}"))
+}
 
 pub(crate) fn cell(h: Hex) -> Cell {
     [h.q + h.r / 2, h.r]

@@ -4,10 +4,12 @@
 //! - [`Failure`]：指揮官自己造成，相同輸入必定重現，判負。
 //! - [`Infra`]：機器造成（逾時、系統記憶體不足），不判負，該場重跑。
 
+pub use bot_input::{init_input, turn_input};
+
 mod play;
 mod sandbox;
 
-pub use play::{Forfeit, MatchRecord, PlayError, TurnRecord, init_input, play, turn_input};
+pub use play::{Forfeit, MatchRecord, PlayError, TurnRecord, play};
 pub use sandbox::{
     CallError, Commander, Failure, INIT_FUEL, Infra, Instance, MAX_MEMORY, MAX_TABLE_ELEMENTS,
     MAX_TABLES, MAX_WASM_BYTES, Sandbox, TURN_FUEL, clean, is_hidden,

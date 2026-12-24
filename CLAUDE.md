@@ -23,6 +23,7 @@ cargo fmt --all
 cargo run -q --example battles > docs/example-battles.txt   # 規則改變後更新範例
 UPDATE_HASHES=1 cargo test -p game-wasm   # 規則或練習對手改變後更新雜湊紀錄
 UPDATE_SAMPLES=1 cargo test -p league-cli --test replay   # 規則或內建對手改變後更新示範重播，並改 apps/web/src/samples.ts
+# 規則改變後，也要確認 crates/game-wasm/src/lesson.rs 的五堂課仍然過得了關，說明文字在 apps/web/src/lessons.tsx
 bots/_builtin/build.sh   # 規則、ABI、Rust SDK 或內建對手改變後重新編譯，並提交 wasm/
 cargo run --release -p builtin-bots --example round_robin -- 85   # 內建對手勝率表
 npm test --prefix sdk/assemblyscript   # 確認兩種 SDK 結果相同、範本可用；第一次先 npm ci

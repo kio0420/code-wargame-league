@@ -3,17 +3,22 @@ name = "game-wasm"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "瀏覽器版引擎：以 JSON 操作一場真人對練習對手的對戰"
+description = "瀏覽器版引擎：以 JSON 操作對戰、教學與重播"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+bot-abi = { path = "../bot-abi" }
+bot-input = { path = "../bot-input" }
 game-core = { path = "../game-core" }
 replay = { path = "../replay" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 wargame-sdk = { path = "../../sdk/rust" }
+
+[dev-dependencies]
+builtin-bots = { path = "../../bots/_builtin" }
 
 # 只有 abi 模組可以使用 unsafe，所以不沿用 workspace 的 forbid。
 [lints.rust]

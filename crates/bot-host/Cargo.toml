@@ -10,8 +10,8 @@ workspace = true
 
 [dependencies]
 bot-abi = { path = "../bot-abi" }
+bot-input = { path = "../bot-input" }
 game-core = { path = "../game-core" }
-sha2 = "0.11.3"
 wasmtime = { version = "=48.0.12", default-features = false, features = ["cranelift", "runtime", "std"] }
 
 [dev-dependencies]

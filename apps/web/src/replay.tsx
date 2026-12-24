@@ -18,6 +18,10 @@ const openFile = (engine: Engine, bytes: Uint8Array) =>
 
 /** 最近從電腦開啟的檔案。只留在記憶體，不會上傳。 */
 let localFile: Uint8Array | null = null;
+/** 接著前往 `#replay-file` 就會播放它。 */
+export function openLocal(file: Uint8Array) {
+  localFile = file;
+}
 
 export function ReplayPage({ engine, id, startTurn, go }: Props) {
   const [info, setInfo] = useState<ReplayInfo | null>(null);
@@ -79,10 +83,10 @@ export function ReplayPage({ engine, id, startTurn, go }: Props) {
           </section>
           <section>
             <h2>開啟自己的重播</h2>
-            <p>在本機對戰時加上 <code>--replay 檔名.cwr</code>，再從這裡開啟。檔案只在你的瀏覽器裡讀取，不會上傳。</p>
+            <p>在練兵場打完一場，就能直接看重播。在本機對戰時，可以加上 <code>--replay 檔名.cwr</code>，再從這裡開啟。檔案只在你的瀏覽器裡讀取，不會上傳。</p>
             <input type="file" accept=".cwr" aria-label="選擇重播檔" onChange={(e) => void choose(e.target.files?.[0])} />
           </section>
-          <button type="button" onClick={() => go('')}>回到試玩</button>
+          <button type="button" onClick={() => go('')}>去練兵場</button>
         </>
       )}
     </main>

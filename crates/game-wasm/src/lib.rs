@@ -3,6 +3,7 @@
 #[cfg(target_arch = "wasm32")]
 mod abi;
 mod api;
+mod lesson;
 mod path;
 mod practice;
 mod viewer;

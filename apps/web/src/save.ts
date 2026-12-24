@@ -1,15 +1,17 @@
 import type { Order, Placement } from './engine';
 
-/** 只存部署、種子與命令；重新開啟時由引擎重算，和正式重播的概念相同。 */
+/** 只存部署、種子與命令；重新開啟時由引擎與同一個對手重打一遍，和正式重播的概念相同。 */
 export interface Save {
   engine: number;
   map: string;
+  /** 內建對手的名稱。 */
+  enemy: string;
   force: Placement[];
   seed: number;
   turns: Order[][];
 }
 
-const KEY = 'code-wargame-save-1';
+const KEY = 'code-wargame-save-2';
 
 export function load(): Save | null {
   try {

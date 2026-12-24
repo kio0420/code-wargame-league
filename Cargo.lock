@@ -76,10 +76,19 @@ name = "bot-host"
 version = "0.1.0"
 dependencies = [
  "bot-abi",
+ "bot-input",
  "game-core",
- "sha2 0.11.3",
  "wasmtime",
  "wat",
+]
+
+[[package]]
+name = "bot-input"
+version = "0.1.0"
+dependencies = [
+ "bot-abi",
+ "game-core",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -478,6 +487,9 @@ version = "0.1.0"
 name = "game-wasm"
 version = "0.1.0"
 dependencies = [
+ "bot-abi",
+ "bot-input",
+ "builtin-bots",
  "game-core",
  "replay",
  "serde",

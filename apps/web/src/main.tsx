@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './app';
+import { Arena } from './arena';
 import { Engine } from './engine';
+import { Learn } from './lessons';
 import { ReplayPage } from './replay';
 import './style.css';
 
-/** `#replay-<編號>-<回合>` 是每場的固定網址；`#replay` 是選單；其他都是試玩。 */
+/** `#replay-<編號>-<回合>` 是每場的固定網址；`#replay` 是選單；
+ * `#learn-<課>` 是教學；其他都是練兵場。 */
 function Root({ engine }: { engine: Engine }) {
   const [route, setRoute] = useState(() => location.hash);
   useEffect(() => {
@@ -18,11 +20,11 @@ function Root({ engine }: { engine: Engine }) {
     setRoute(to);
   }, []);
   const [page, id, turn] = route.split('-');
-  return page === '#replay' ? (
-    <ReplayPage key={id ?? ''} engine={engine} id={id ?? null} startTurn={Number(turn) || 0} go={go} />
-  ) : (
-    <App engine={engine} onReplays={() => go('#replay')} />
-  );
+  if (page === '#replay') {
+    return <ReplayPage key={id ?? ''} engine={engine} id={id ?? null} startTurn={Number(turn) || 0} go={go} />;
+  }
+  if (page === '#learn') return <Learn engine={engine} number={Number(id) || null} go={go} />;
+  return <Arena engine={engine} go={go} />;
 }
 
 const root = createRoot(document.getElementById('root')!);

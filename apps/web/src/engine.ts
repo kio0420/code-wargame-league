@@ -1,3 +1,4 @@
+import { fromHex, toHex } from './hex-text';
 import wasmUrl from '../../../target/wasm32-unknown-unknown/web/game_wasm.wasm?url';
 
 export type Cell = [number, number];
@@ -152,6 +153,20 @@ export interface Report {
   diagnosis: [string[], string[]];
 }
 
+export interface LessonStart {
+  map: MapInfo;
+  state: State;
+  /** 必須在幾回合內過關。 */
+  turns: number;
+}
+
+export interface Step {
+  state: State;
+  events: GameEvent[];
+  /** 只有教學課才有：過關、失敗，或還在進行。 */
+  passed: boolean | null;
+}
+
 interface Exports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
   alloc(len: number): number;
@@ -160,15 +175,20 @@ interface Exports extends WebAssembly.Exports {
 }
 
 export class Engine {
-  private constructor(private readonly wasm: Exports) {}
+  private readonly wasm: Exports;
+  private constructor(private readonly module: WebAssembly.Module) {
+    this.wasm = new WebAssembly.Instance(module).exports as Exports;
+  }
+
+  /** 另一份獨立的引擎，各自保留進行中的對戰。 */
+  fork = () => new Engine(this.module);
 
   static async load(): Promise<Engine> {
     const embedded = (globalThis as { __ENGINE__?: string }).__ENGINE__;
     const bytes = embedded
       ? Uint8Array.from(atob(embedded), (c) => c.charCodeAt(0))
       : new Uint8Array(await (await fetch(wasmUrl)).arrayBuffer());
-    const { instance } = await WebAssembly.instantiate(bytes);
-    return new Engine(instance.exports as Exports);
+    return new Engine(await WebAssembly.compile(bytes));
   }
 
   private call<T>(request: object): T {
@@ -186,18 +206,22 @@ export class Engine {
 
   rules = () => this.call<Rules>({ op: 'rules' });
   map = (map: string) => this.call<MapInfo>({ op: 'map', map });
-  start = (map: string, force: Placement[], seed: number) =>
-    this.call<{ state: State }>({ op: 'new', map, force, seed }).state;
+  /** 指揮官的輸入與輸出都是十六進位文字。 */
+  initInput = (map: string, seed: number, side: Side) => this.call<string>({ op: 'init_input', map, seed, side });
+  turnInput = (side: Side) => this.call<string>({ op: 'turn_input', side });
+  start = (map: string, force: Placement[] | string, seed: number, enemy: string) =>
+    this.call<{ state: State }>({ op: 'new', map, force, seed, enemy }).state;
+  lesson = (number: number) => this.call<LessonStart>({ op: 'lesson', number });
+  saveReplay = () => fromHex(this.call<string>({ op: 'save_replay' }));
   reach = (unit: number) => this.call<Reach[]>({ op: 'reach', unit });
   forecast = (unit: number, at: Cell) =>
     this.call<{ min: number; max: number; hp: number } | null>({ op: 'forecast', unit, at });
   openReplay = (file: Uint8Array, maps: { id: string; map: string }[]) =>
     this.call<ReplayInfo>({
       op: 'open_replay',
-      file: Array.from(file, (b) => b.toString(16).padStart(2, '0')).join(''),
+      file: toHex(file),
       maps,
     });
   frame = (turn: number, view: View) => this.call<Frame>({ op: 'frame', turn, view });
-  step = (orders: Order[]) =>
-    this.call<{ state: State; events: GameEvent[] }>({ op: 'step', orders });
+  step = (orders: Order[] | string, enemy?: string) => this.call<Step>({ op: 'step', orders, enemy });
 }

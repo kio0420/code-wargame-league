@@ -43,6 +43,7 @@ header > button, .links { margin-left: auto; }
 .score .blue::before { background: var(--blue); border-radius: 50%; }
 
 .board { grid-area: board; position: relative; overflow: hidden; }
+code { white-space: nowrap; }
 canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: pointer; }
 .zoom { position: absolute; right: 12px; bottom: 12px; display: grid; gap: 6px; }
 .zoom button { width: 44px; padding: 0; font-size: 20px; }
@@ -120,6 +121,16 @@ summary small { font-weight: 400; }
 .menu section, .menu .kinds { width: 100%; }
 .menu input { max-width: 100%; min-height: 44px; font: inherit; }
 
+pre { overflow-x: auto; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--table); font: 13px/1.5 ui-monospace, Consolas, monospace; }
+a { color: var(--ink); }
+.link { min-height: 0; padding: 0 2px; border: 0; background: none; text-decoration: underline; }
+.lesson ol { padding-left: 1.4em; display: grid; gap: 4px; }
+.menu ol.kinds { list-style: none; }
+.menu button[aria-current='true'] { border: 2px solid var(--ink); }
+.file { display: grid; gap: 4px; font-size: 14px; }
+.file input { max-width: 100%; min-height: 44px; font: inherit; }
+#seed { width: 100%; min-height: 44px; padding: 6px 12px; border: 1px solid #66736a; border-radius: 4px; background: var(--table); color: var(--ink); font: inherit; }
+
 dialog { width: min(680px, calc(100vw - 24px)); max-height: calc(100% - 24px); padding: 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
 dialog::backdrop { background: rgba(0, 0, 0, .6); }
 dialog ol { padding-left: 1.5em; }
@@ -130,6 +141,9 @@ th, td { padding: 5px 9px; border-bottom: 1px solid var(--line); text-align: rig
 th:first-child { text-align: left; }
 
 @media (max-width: 760px) {
+  /* 教學的整張地圖都要點得到，縮放鈕放到地圖外面。 */
+  .app:has(.lesson) .board { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+  .app:has(.lesson) .zoom { position: static; grid-auto-flow: column; justify-content: end; padding: 4px 12px; }
   .app { grid-template: auto minmax(0, 54fr) minmax(0, 46fr) auto / minmax(0, 1fr); grid-template-areas: 'head' 'board' 'side' 'foot'; }
   header { padding: 6px 12px; }
   h1 { font-size: 18px; }

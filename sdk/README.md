@@ -58,6 +58,8 @@ cargo wargame run bots/my-name/bot.wasm builtin:charge
 - `--seed 2` 換亂數；相同種子的結果永遠相同
 - `--report` 印出戰報、不合法命令、損失原因與運算量
 - `--replay battle.cwr` 存下重播，在網頁上觀看
+- 也可以在網頁的練兵場載入 `bot.wasm`，打完直接看重播，或親自和它對戰。瀏覽器只限制時間，正式結果以 `cargo wargame run` 為準
+- 還不熟規則的話，先上網頁的五堂課；每堂的程式寫法在 [lessons.rs](rust/examples/lessons.rs)
 - `--json` 輸出每回合的完整紀錄
 
 想知道整體強弱，就和所有內建對手打一輪。它會列出對進攻型與防守型對手的勝率、最常敗給誰，以及可以重看的敗場：

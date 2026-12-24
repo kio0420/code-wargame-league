@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 exclude = ["sdk/rust/template"]
-members = ["bots/_builtin", "crates/bot-abi", "crates/bot-host", "crates/game-core", "crates/game-wasm", "crates/league-cli", "crates/replay", "sdk/rust"]
+members = ["bots/_builtin", "crates/bot-abi", "crates/bot-host", "crates/bot-input", "crates/game-core", "crates/game-wasm", "crates/league-cli", "crates/replay", "sdk/rust"]
 
 [workspace.package]
 version = "0.1.0"

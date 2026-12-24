@@ -33,7 +33,7 @@ impl View {
 
 /// `file` 是十六進位文字。`maps` 是網站有的地圖，用雜湊找出這場用的是哪一張。
 pub fn open(file: &str, maps: &[NamedMap]) -> Result<(Playback, Value), String> {
-    let file = unhex(file).ok_or("檔案內容不是十六進位文字")?;
+    let file = from_hex(file).ok_or("檔案內容不是十六進位文字")?;
     let replay = Replay::decode(&file).map_err(|e| match e {
         Error::TooLarge | Error::NotAReplay => "這不是重播檔。".to_string(),
         Error::UnsupportedVersion(v) => format!("這份重播使用較新的格式（版本 {v}），請更新網頁。"),
@@ -184,10 +184,14 @@ fn reason(r: Reason) -> &'static str {
     }
 }
 
-fn unhex(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn from_hex(text: &str) -> Option<Vec<u8>> {
     let digit = |b: u8| (b as char).to_digit(16);
     let pairs = text.as_bytes().chunks(2);
     pairs
         .map(|p| Some((digit(p[0])? * 16 + digit(*p.get(1)?)?) as u8))
         .collect()
+}
+
+pub(crate) fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
