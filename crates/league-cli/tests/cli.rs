@@ -194,6 +194,7 @@ language = "rust"
 source = "src/"
 wasm_sha256 = "{hash}"
 license = "MIT"
+trained_weights = false
 "#
     );
     fs::write(dir.join("manifest.toml"), manifest(text)).unwrap();
@@ -267,6 +268,8 @@ fn hostile_manifests_are_refused() {
     change("north-wind", "../x", "name 只能");
     change(r#""rust""#, r#""rust; rm -rf /""#, "language");
     change("MIT", "<b>", "license");
+    change("weights = false", "weights = true", "模型權重");
+    change("trained_weights = false\n", "", "trained_weights");
     change("format = 1", "format = 2", "format");
     change("format = 1", "format = 1\nadmin = true", "unknown field");
     change("format = 1", "format = 1\nformat = 1", "duplicate key");
@@ -288,6 +291,16 @@ fn hostile_manifests_are_refused() {
     let dir = submission("evil-bot", |m| m);
     fs::write(dir.join("src/a b.rs"), "").unwrap();
     refused(&dir, "檔名只能");
+    for (path, expected) in [
+        ("src/.hidden", "檔名只能"),
+        ("src/CLAUDE.md", "檔名只能"),
+        ("notes.txt", "不需要"),
+        (".gitattributes", "不需要"),
+    ] {
+        let dir = submission("evil-bot", |m| m);
+        fs::write(dir.join(path), "").unwrap();
+        refused(&dir, expected);
+    }
     let dir = submission("evil-bot", |m| m);
     for i in 0..200 {
         fs::write(dir.join(format!("src/f{i}")), "").unwrap();

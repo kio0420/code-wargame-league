@@ -10,27 +10,48 @@ use bot_host::{MAX_WASM_BYTES, clean, is_hidden};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-const MAX_MANIFEST: usize = 4 * 1024;
+use crate::project;
+
+pub const MAX_MANIFEST: usize = 4 * 1024;
 const MAX_NAME: usize = 24;
+/// 原始碼資料夾以外可以有的檔案。
+const TOP_LEVEL: [&str; 9] = [
+    "manifest.toml",
+    "bot.wasm",
+    "Cargo.toml",
+    "Cargo.lock",
+    "tsconfig.json",
+    "package.json",
+    "package-lock.json",
+    "README.md",
+    "LICENSE",
+];
 /// 原始碼資料夾的上限，避免塞滿 repo。
 const MAX_SOURCE_FILES: usize = 200;
 const MAX_SOURCE_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Manifest {
+pub struct Manifest {
     format: u32,
-    name: String,
-    display_name: String,
+    pub name: String,
+    pub display_name: String,
     author: String,
     language: String,
     source: String,
-    wasm_sha256: String,
+    pub wasm_sha256: String,
     license: String,
+    /// 作者聲明有沒有內嵌訓練出來的模型權重。平台無法自動驗證。
+    trained_weights: bool,
 }
 
-/// 通過檢查時回傳 WASM 的大小。
-pub fn check(folder: &Path) -> Result<usize, String> {
+pub fn parse(bytes: Vec<u8>) -> Result<Manifest, String> {
+    let text = String::from_utf8(bytes).map_err(|_| "manifest.toml 不是 UTF-8 文字")?;
+    toml::from_str(&text).map_err(|e| format!("manifest.toml：{}", clean(&e.to_string())))
+}
+
+/// 通過檢查時回傳 WASM 的大小與說明檔。
+pub fn check(folder: &Path) -> Result<(usize, Manifest), String> {
     // 去掉結尾的斜線，否則下面會看到連結指向的資料夾，而不是連結本身。
     let folder: PathBuf = folder.components().collect();
     require_folder(&folder)?;
@@ -38,17 +59,16 @@ pub fn check(folder: &Path) -> Result<usize, String> {
     let account = full.file_name().and_then(|n| n.to_str()).unwrap_or("");
     check_account(account)?;
 
-    let text = read(&folder.join("manifest.toml"), MAX_MANIFEST)?;
-    let text = String::from_utf8(text).map_err(|_| "manifest.toml 不是 UTF-8 文字")?;
-    let manifest: Manifest =
-        toml::from_str(&text).map_err(|e| format!("manifest.toml：{}", clean(&e.to_string())))?;
+    let manifest = parse(read(&folder.join("manifest.toml"), MAX_MANIFEST)?)?;
     let hash = check_manifest(&manifest, account).map_err(|e| format!("manifest.toml：{e}"))?;
 
+    let parts = source_parts(&manifest.source)?;
     let mut source = folder.clone();
-    for part in source_parts(&manifest.source)? {
+    for part in &parts {
         source.push(part);
         require_folder(&source)?;
     }
+    check_top_level(&folder, parts[0])?;
     check_source(&source)?;
 
     let path = folder.join("bot.wasm");
@@ -57,7 +77,7 @@ pub fn check(folder: &Path) -> Result<usize, String> {
         return Err("bot.wasm 和 manifest.toml 的 wasm_sha256 不符，請重新執行 build".into());
     }
     crate::precheck::check(path.to_str().ok_or("路徑不是 UTF-8 文字")?)?;
-    Ok(wasm.len())
+    Ok((wasm.len(), manifest))
 }
 
 /// GitHub 帳號只含英數字與連字號，因此不可能指到其他資料夾。
@@ -119,6 +139,9 @@ fn check_manifest(m: &Manifest, account: &str) -> Result<String, String> {
     if !only(&m.license, 64, " .+-()") {
         return Err("license 必須是授權名稱，例如 MIT".into());
     }
+    if m.trained_weights {
+        return Err("一般組不接受內嵌訓練模型權重的指揮官".into());
+    }
     let hash = m.wasm_sha256.to_ascii_lowercase();
     if hash.len() != 64 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("wasm_sha256 必須是 64 個十六進位字元，由 wargame build 填入".into());
@@ -135,13 +158,15 @@ fn source_parts(source: &str) -> Result<Vec<&str>, String> {
     Ok(parts)
 }
 
-/// 任何作業系統都能安全建立的檔名。
-fn plain_name(name: &str) -> bool {
+/// 任何作業系統都能安全建立的檔名。也不允許隱藏檔，以及會影響維護者工具的說明檔。
+pub fn plain_name(name: &str) -> bool {
     (1..=100).contains(&name.len())
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        && !name.starts_with('.')
         && !name.ends_with('.')
+        && !["claude.md", "agents.md"].contains(&&*name.to_ascii_lowercase())
         && portable(name)
 }
 
@@ -162,6 +187,24 @@ fn require_folder(path: &Path) -> Result<(), String> {
     ok.then_some(()).ok_or(format!("{name} 不是資料夾"))
 }
 
+fn check_top_level(folder: &Path, source: &str) -> Result<(), String> {
+    for entry in fs::read_dir(folder).map_err(|e| e.to_string())? {
+        let name = entry.map_err(|e| e.to_string())?.file_name();
+        let name = name.to_string_lossy();
+        // 本機編譯留下的資料夾不會被提交。
+        let known =
+            name == source || TOP_LEVEL.contains(&&*name) || project::GENERATED.contains(&&*name);
+        if !known {
+            return Err(format!(
+                "不需要 {}，請移除或放進 {source}/。這裡只能有 {source}/ 和 {}",
+                clean(&name),
+                TOP_LEVEL.join("、")
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn check_source(source: &Path) -> Result<(), String> {
     let (mut files, mut bytes) = (0, 0);
     let mut waiting = vec![source.to_path_buf()];
@@ -170,7 +213,9 @@ fn check_source(source: &Path) -> Result<(), String> {
             let entry = entry.map_err(|e| e.to_string())?;
             let shown = clean(&entry.path().display().to_string());
             if !entry.file_name().to_str().is_some_and(plain_name) {
-                return Err(format!("{shown}：檔名只能用英文、數字與 . _ -"));
+                return Err(format!(
+                    "{shown}：檔名只能用英文、數字與 . _ -，不可用 . 開頭"
+                ));
             }
             // 不會跟隨連結。
             let meta = entry.metadata().map_err(|e| e.to_string())?;

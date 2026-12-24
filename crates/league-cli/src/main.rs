@@ -4,6 +4,7 @@ mod json;
 mod precheck;
 mod project;
 mod recording;
+mod review;
 mod submission;
 
 use std::{
@@ -44,6 +45,12 @@ const HELP: &str = "\
   wargame diagnose <bot.wasm> [--seeds 數字]
       和所有內建對手對戰，統計對進攻型與防守型的勝率、失誤與損失。
       --seeds 每張地圖用幾個種子，預設是 3
+
+  wargame review --base <版本> --head <版本> --author <GitHub 帳號> [--maintainer]
+      檢查一個參賽 PR：只更動自己的資料夾、檔案合格、名稱不重複，而且試賽時不會當掉。
+
+  wargame roster [版本]
+      檢查某個 git 版本裡的所有參賽者，預設是 HEAD。
 
   wargame builtin
       列出內建對手。
@@ -94,6 +101,13 @@ struct Builtin {
     wasm: &'static [u8],
 }
 
+impl Builtin {
+    /// 顯示名稱，例如「新兵」。
+    fn title(&self) -> &'static str {
+        self.about.split('：').next().unwrap_or(self.name)
+    }
+}
+
 const VALLEY: &str = include_str!("../../../maps/valley.txt");
 const CROSSING: &str = include_str!("../../../maps/crossing.txt");
 
@@ -119,7 +133,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
         ["new", name, "--lang", language] => project::create(name, language),
         ["build", name] => project::build(name),
         ["check", path] if Path::new(path).is_dir() => {
-            let size = submission::check(Path::new(path))?;
+            let (size, _) = submission::check(Path::new(path))?;
             println!("檢查通過：{size} 位元組");
             Ok(())
         }
@@ -138,11 +152,28 @@ fn run(args: Vec<String>) -> Result<(), String> {
         }
         ["replay", path] => recording::check(path, None),
         ["replay", path, "--map", map] => recording::check(path, Some(map)),
-        ["diagnose", path] => diagnose::many(path, 3),
+        ["diagnose", path] => diagnose::many(path, path, 3).map(|_| ()),
         ["diagnose", path, "--seeds", n] => {
             let seeds = n.parse().map_err(|_| "--seeds 必須是整數")?;
-            diagnose::many(path, seeds)
+            diagnose::many(path, path, seeds).map(|_| ())
         }
+        [
+            "review",
+            "--base",
+            base,
+            "--head",
+            head,
+            "--author",
+            author,
+            ref rest @ ..,
+        ] if matches!(rest, [] | ["--maintainer"]) => review::pull_request(&review::Options {
+            base,
+            head,
+            author,
+            maintainer: !rest.is_empty(),
+        }),
+        ["roster"] => review::roster("HEAD"),
+        ["roster", revision] => review::roster(revision),
         ["builtin"] => {
             for b in &BUILTIN {
                 println!("builtin:{:8} {}", b.name, b.about);

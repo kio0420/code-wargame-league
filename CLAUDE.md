@@ -8,6 +8,7 @@
 - 改變規則必須提升引擎版本（`ENGINE_VERSION`）並更新 RULES.md。
 - 改變二進位格式必須提升 `ABI_VERSION` 並更新 ABI.md。
 - 改變重播格式必須提升 `crates/replay` 的格式版本並更新 REPLAY.md。
+- 參賽 PR 的內容只用 `wargame review` 從 git 物件讀取，不可簽出，也不可把帳號、檔名或標題寫進 shell 指令。
 - 指揮官的失敗必須能重現才可判負；機器造成的問題一律作廢重跑。
 - 規則或 Rust SDK 改變時，`sdk/assemblyscript` 要一起改；它自己實作了一份規則數值。
 - `wargame build` 會執行玩家的建置程式，只能在玩家自己的電腦上用，不可放進聯賽流程。

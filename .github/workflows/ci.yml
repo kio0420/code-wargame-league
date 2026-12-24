@@ -3,7 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+  # 參賽 PR 只動 bots/<帳號>/，由 submission.yml 檢查。
   pull_request:
+    paths: ['**', '!bots/**', 'bots/_builtin/**']
 
 permissions:
   contents: read

@@ -117,7 +117,8 @@ struct Outcome {
 }
 
 /// `wargame diagnose`：和每個內建對手在兩張地圖上交換陣營對戰。
-pub fn many(path: &str, seeds: u64) -> Result<(), String> {
+/// `label` 是印出重跑指令時使用的路徑。回傳自己的程式失敗了幾場。
+pub fn many(path: &str, label: &str, seeds: u64) -> Result<usize, String> {
     if !(1..=MAX_SEEDS).contains(&seeds) {
         return Err(format!("--seeds 必須在 1 到 {MAX_SEEDS} 之間"));
     }
@@ -206,8 +207,8 @@ pub fn many(path: &str, seeds: u64) -> Result<(), String> {
         most_fuel = most_fuel.max(r.most_fuel);
         let enemy = format!("builtin:{}", BUILTIN[job.enemy].name);
         let bots = match job.side {
-            Side::Red => format!("{path} {enemy}"),
-            Side::Blue => format!("{enemy} {path}"),
+            Side::Red => format!("{label} {enemy}"),
+            Side::Blue => format!("{enemy} {label}"),
         };
         let map = MAPS[job.map].1;
         let command = format!(
@@ -237,8 +238,7 @@ pub fn many(path: &str, seeds: u64) -> Result<(), String> {
         of_style().for_each(|(_, s)| sum.add(*s));
         println!("對{style}對手：{}", sum.line());
         for (b, score) in of_style() {
-            let name = b.about.split('：').next().unwrap_or(b.name);
-            println!("- {name}：{}", score.line());
+            println!("- {}：{}", b.title(), score.line());
         }
     }
     println!("\n全部場次合計");
@@ -258,5 +258,5 @@ pub fn many(path: &str, seeds: u64) -> Result<(), String> {
             println!("  {command}");
         }
     }
-    Ok(())
+    Ok(failures.len())
 }

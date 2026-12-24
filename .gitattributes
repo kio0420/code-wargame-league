@@ -1,2 +1,3 @@
 * text=auto eol=lf
 *.cwr binary
+*.wasm binary

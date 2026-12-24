@@ -10,6 +10,12 @@ use std::{
 
 use crate::submission;
 
+/// 編譯時產生、不會提交的資料夾。
+pub const GENERATED: [&str; 2] = ["target", "node_modules"];
+/// 範本的名稱，參賽前必須改掉。
+pub const DEFAULT_NAME: &str = "my-bot";
+pub const DEFAULT_DISPLAY_NAME: &str = "我的指揮官";
+
 const RUST: [(&str, &str); 2] = [
     (
         "Cargo.toml",
@@ -32,7 +38,7 @@ const TYPESCRIPT: [(&str, &str); 2] = [
 ];
 
 /// 從目前的資料夾往上找聯賽的根目錄。
-fn root() -> Result<PathBuf, String> {
+pub fn root() -> Result<PathBuf, String> {
     let here = std::env::current_dir().map_err(|e| e.to_string())?;
     here.ancestors()
         .find(|p| p.join("sdk/rust/Cargo.toml").is_file())
@@ -53,13 +59,15 @@ pub fn create(name: &str, language: &str) -> Result<(), String> {
     }
     let manifest = format!(
         r#"format = 1
-name = "my-bot"
-display_name = "我的指揮官"
+name = "{DEFAULT_NAME}"
+display_name = "{DEFAULT_DISPLAY_NAME}"
 author = "{name}"
 language = "{language}"
 source = "src/"
 wasm_sha256 = ""
 license = "MIT"
+# 有沒有內嵌訓練出來的模型權重。一般組必須是 false。
+trained_weights = false
 "#
     );
     for (path, text) in files.into_iter().chain([("manifest.toml", &*manifest)]) {

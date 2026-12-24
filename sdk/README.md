@@ -101,7 +101,9 @@ cargo wargame diagnose bots/my-name/bot.wasm
 cargo wargame check bots/my-name
 ```
 
-它會檢查 `manifest.toml`、原始碼資料夾與 WASM。參賽前記得把 `display_name` 改成你想顯示的名稱；`build` 完成時也會自動檢查一次。
+它會檢查 `manifest.toml`、原始碼資料夾與 WASM。參賽前記得把 `name` 和 `display_name` 改成自己的名稱。
+
+準備好就照[參賽規則](../CONTRIBUTING.md)開 PR。
 
 ## 限制
 
