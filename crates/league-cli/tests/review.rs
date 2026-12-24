@@ -22,6 +22,8 @@ impl Repo {
         let repo = Repo(dir);
         repo.git(&["init", "-q", "-b", "main"]);
         repo.git(&["config", "core.autocrlf", "false"]);
+        // Windows 版的 git 預設不讓我們準備惡意檔名，但別人可以在其他系統產生。
+        repo.git(&["config", "core.protectNTFS", "false"]);
         repo.write("sdk/rust/Cargo.toml", b"");
         repo.write("bots/_builtin/a.txt", b"a");
         repo.commit();
