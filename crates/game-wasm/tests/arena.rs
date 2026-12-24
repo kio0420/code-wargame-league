@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 const VALLEY: &str = include_str!("../../../maps/valley.txt");
 const TURTLE_RAIDER: &[u8] =
-    include_bytes!("../../../apps/web/samples/6cc51c9fbf6f57a4013a34cb3696441d.cwr");
+    include_bytes!("../../../apps/web/samples/ac142e9353c3eb3563f4ab11d9ac07f4.cwr");
 
 fn call(s: &mut Session, request: Value) -> Result<Value, String> {
     let mut reply: Value = serde_json::from_str(&s.call(request.to_string().as_bytes())).unwrap();

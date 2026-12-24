@@ -3,7 +3,7 @@ use wargame_sdk::*;
 /// 衝鋒：以裝甲為主，全軍直取敵方總部，擋路的就打。不留守軍，也不管城市與補給。
 pub struct Charge;
 
-const FORCE: [Kind; 8] = [
+const FORCE: [Kind; 9] = [
     Kind::Armor,
     Kind::Armor,
     Kind::Armor,
@@ -11,6 +11,7 @@ const FORCE: [Kind; 8] = [
     Kind::Armor,
     Kind::Infantry,
     Kind::Infantry,
+    Kind::Recon,
     Kind::Recon,
 ];
 

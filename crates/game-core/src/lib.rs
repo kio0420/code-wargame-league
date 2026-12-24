@@ -31,4 +31,4 @@ pub use works::{
 };
 
 /// 規則版本。任何會改變對戰結果的修改都必須提升。
-pub const ENGINE_VERSION: u32 = 2;
+pub const ENGINE_VERSION: u32 = 3;

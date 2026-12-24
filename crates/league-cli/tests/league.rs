@@ -48,8 +48,7 @@ fn a_day_is_played_verified_and_published() {
     for ranking in rankings {
         let rows = ranking["rows"].as_array().unwrap();
         let name = |r: &Value| players[r["player"].as_u64().unwrap() as usize]["name"].clone();
-        // 在河谷，烏龜偶爾會贏過參謀。
-        let strong = |r: &Value| name(r) == "參謀" || name(r) == "烏龜";
+        let strong = |r: &Value| name(r) == "參謀" || name(r) == "斷糧";
         assert!(rows[..2].iter().all(strong), "{rows:?}");
         // 北風和新兵是同一套策略，一定在最後兩名。
         assert!(rows[4..].iter().any(|r| name(r) == "北風"));
@@ -174,7 +173,7 @@ fn tampered_results_are_refused() {
     let season = fs::read_to_string(repo.0.join("seasons/current.toml")).unwrap();
     repo.write(
         "seasons/current.toml",
-        season.replace("engine = 2", "engine = 1").as_bytes(),
+        season.replace("engine = 3", "engine = 2").as_bytes(),
     );
     let args = ["league", "play", "--date", DATE, "--out", "x"];
     assert!(

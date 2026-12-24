@@ -243,11 +243,11 @@ fn supply_penalties_follow_the_schedule() {
             amount: 15
         }]
     );
-    // 每回合 15：再 6 回合後消滅，藍方得到花費 100 分。
+    // 每回合 15：再 6 回合後消滅，藍方得到花費 110 分。
     let before = g.scores()[1];
     let events = wait(&mut g, 6);
     assert!(events.iter().any(|e| matches!(e, Event::Destroyed { .. })));
-    assert_eq!(g.scores()[1], before + 6 * CITY_POINTS + 100);
+    assert_eq!(g.scores()[1], before + 6 * CITY_POINTS + 110);
 }
 
 #[test]

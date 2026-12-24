@@ -211,5 +211,5 @@ fn damaged_files_are_refused_without_a_panic() {
 #[test]
 fn the_format_is_stable() {
     let (_, replay) = sample();
-    assert_eq!(id(&replay.encode()), "3536f302973ed1215db72134b798679c");
+    assert_eq!(id(&replay.encode()), "9f07d2a329e22520525a2e5232349c81");
 }

@@ -19,7 +19,7 @@ pub const FORCE: [Kind; 10] = [
     Kind::Artillery,
     Kind::Engineer,
     Kind::Infantry,
-    Kind::Infantry,
+    Kind::Recon,
 ];
 
 /// 敵軍離總部這麼近時，附近的單位回防。

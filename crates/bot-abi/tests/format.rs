@@ -51,7 +51,7 @@ fn bytes_match_the_documented_examples() {
     #[rustfmt::skip]
     let bytes = [
         b'C', b'W', b'L', 1, 1, 0, 0, 0,
-        2, 0, 0, 0,             // 規則版本
+        3, 0, 0, 0,             // 規則版本
         1, 3,                   // 藍方、部署半徑
         120, 0,                 // 回合上限
         0xB0, 4, 0, 0,          // 預算 1200

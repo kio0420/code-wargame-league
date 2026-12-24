@@ -70,7 +70,7 @@ async function duel(name, options) {
   const last = page.getByLabel('回合', { exact: true });
   await last.fill(await last.getAttribute('max'));
   const hash = await page.locator('.fine').textContent();
-  await page.goto(`${page_url}#replay-6cc51c9fbf6f57a4013a34cb3696441d`);
+  await page.goto(`${page_url}#replay-ac142e9353c3eb3563f4ab11d9ac07f4`);
   await page.getByLabel('回合', { exact: true }).fill(await last.getAttribute('max'));
   assert.equal(await page.locator('.fine').textContent(), hash, '瀏覽器和 CLI 打出同一場');
   await done();

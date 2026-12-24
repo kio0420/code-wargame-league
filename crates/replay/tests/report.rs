@@ -48,7 +48,7 @@ fn the_report_names_who_cut_the_supply() {
         &[[vec![], vec![order(1, go(6, 0))]], [vec![], vec![]]],
     );
     let report = Report::new(&p);
-    assert_eq!(report.advantage, [100, 0, 0]);
+    assert_eq!(report.advantage, [100, -5, -5]);
     assert_eq!(report.moments.len(), 1);
     assert_eq!((report.moments[0].from, report.moments[0].to), (0, 1));
     assert_eq!(

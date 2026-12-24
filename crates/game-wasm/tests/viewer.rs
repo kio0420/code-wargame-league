@@ -2,7 +2,7 @@ use game_wasm::Session;
 use serde_json::{Value, json};
 
 const RAIDER_STAFF: &[u8] =
-    include_bytes!("../../../apps/web/samples/37c9e7c94003095d340eadb2ee86b6f4.cwr");
+    include_bytes!("../../../apps/web/samples/55b209707cb7404279e27d89017d3d77.cwr");
 
 fn call(s: &mut Session, request: Value) -> Result<Value, String> {
     let mut reply: Value = serde_json::from_str(&s.call(request.to_string().as_bytes())).unwrap();
@@ -107,8 +107,13 @@ fn bad_replays_are_explained() {
         file[at] ^= 1;
         file
     };
-    fails(&change(5), "規則版本 3");
+    fails(&change(5), "規則版本 2");
     fails(&change(9), "找不到這份重播使用的地圖");
-    fails(&change(17), "第 0 回合的雜湊不符");
-    fails(&change(RAIDER_STAFF.len() - 1), "第 23 回合的雜湊不符");
+    // 換了種子，這場不會在同一回合結束。
+    fails(&change(17), "內容已被更動");
+    // 開局雜湊在雙方部署與回合數之後，位置見 docs/REPLAY.md。
+    let blue = 28 + 3 * usize::from(RAIDER_STAFF[27]);
+    let opening = blue + 1 + 3 * usize::from(RAIDER_STAFF[blue]) + 1;
+    fails(&change(opening), "第 0 回合的雜湊不符");
+    fails(&change(RAIDER_STAFF.len() - 1), "第 16 回合的雜湊不符");
 }

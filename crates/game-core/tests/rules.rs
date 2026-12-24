@@ -158,8 +158,8 @@ fn both_units_can_die_in_the_same_step() {
             .unwrap();
     }
     assert!(Side::ALL.iter().all(|&s| !g.units(s)[0].is_alive()));
-    // 兩支偵察兵互換，雙方都得到 80 分；總部每回合 2 分。
-    assert_eq!(g.scores(), [84, 84]);
+    // 兩支偵察兵互換，雙方都得到 60 分；總部每回合 2 分。
+    assert_eq!(g.scores(), [64, 64]);
 }
 
 #[test]
@@ -331,7 +331,7 @@ fn deployment_is_checked() {
         id: 1,
     };
     assert_eq!(new(&[inf(1, 0), inf(1, 0)]), Err(SetupError::Overlap(id1)));
-    let armor = [unit(Kind::Armor, at(1, 0)); 7];
+    let armor = [unit(Kind::Armor, at(1, 0)); 8];
     assert_eq!(new(&armor), Err(SetupError::OverBudget(Side::Red)));
     let river = Map::parse("R ~ . B").unwrap();
     assert_eq!(

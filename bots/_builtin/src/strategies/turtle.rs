@@ -17,7 +17,7 @@ const FORCE: [Kind; 10] = [
     Kind::Infantry,
     Kind::Artillery,
     Kind::Artillery,
-    Kind::Artillery,
+    Kind::Engineer,
     Kind::Engineer,
 ];
 

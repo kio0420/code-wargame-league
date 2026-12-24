@@ -91,5 +91,5 @@ fn golden_hash_is_stable_across_platforms() {
     let combined = (0..20)
         .flat_map(|seed| battle(seed, false))
         .fold(0u64, |acc, h| acc.rotate_left(5) ^ h);
-    assert_eq!(combined, 0x21DA_6E3A_34ED_67EC, "0x{combined:016X}");
+    assert_eq!(combined, 0xFDD1_2FD2_20E2_19BE, "0x{combined:016X}");
 }

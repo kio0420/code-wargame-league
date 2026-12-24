@@ -33,7 +33,7 @@ const DEFENSE: StaticArray<i32> = [28, 24, 10, 12, 20];
 const MOVE_POINTS: StaticArray<i32> = [9, 15, 6, 21, 9];
 const SIGHT: StaticArray<i32> = [3, 3, 2, 6, 2];
 const RANGE: StaticArray<i32> = [1, 1, 3, 1, 1];
-const COST: StaticArray<i32> = [100, 180, 160, 80, 90];
+const COST: StaticArray<i32> = [110, 160, 200, 60, 80];
 
 export function maxHp(kind: Kind): i32 { return MAX_HP[kind]; }
 export function attackOf(kind: Kind): i32 { return ATTACK[kind]; }

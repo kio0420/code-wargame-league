@@ -73,8 +73,22 @@ fn hidden_enemies_are_not_in_the_reply() {
     let r = start(&mut s, 1);
     assert_eq!(r["state"]["enemies"], json!([]), "開局雙方互相看不到");
     let r = ok(&mut s, json!({ "op": "step", "orders": [] }));
-    let text = r["events"].to_string();
-    assert!(!text.contains("blue"), "看不到的敵軍不該出現：{text}");
+    // 紅軍原地不動，所以視野沒有變；敵軍的每個位置都必須在視野內，其他的要遮住。
+    let visible = r["state"]["visible"].as_array().unwrap();
+    let foe = |e: &&Value| e["unit"]["side"] == "blue" || e["by"] == "blue";
+    let (mut seen, mut hidden) = (0, 0);
+    for e in r["events"].as_array().unwrap().iter().filter(foe) {
+        let steps = e["steps"].as_array().cloned().unwrap_or_default();
+        for at in steps.iter().chain(e.get("at")) {
+            if at.is_null() {
+                hidden += 1;
+            } else {
+                assert!(visible.contains(at), "看不到的敵軍不該出現：{e}");
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 0 && hidden > 0, "這一回合應該兩種都有");
 }
 
 #[test]

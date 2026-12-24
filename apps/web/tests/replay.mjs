@@ -70,7 +70,7 @@ async function watch(name, options) {
   await other.close();
 
   // 播到最後會自動停止，並顯示結果。
-  await page.getByLabel('回合', { exact: true }).fill('22');
+  await page.getByLabel('回合', { exact: true }).fill('15');
   await button('播放').click();
   await page.getByRole('heading', { name: '藍軍獲勝' }).waitFor();
   await button('播放').waitFor();
@@ -79,7 +79,7 @@ async function watch(name, options) {
   await page.getByText('給作者的診斷').click();
   await page.getByText('敗給：').first().waitFor();
   await page.getByRole('list', { name: '關鍵時刻' }).getByRole('button').last().click();
-  await turn(19);
+  await turn(15);
   await shot('report');
 
   // 從電腦開啟檔案；內容被更動時要拒絕。
@@ -90,9 +90,9 @@ async function watch(name, options) {
     page.getByLabel('選擇重播檔').setInputFiles({ name: 'x.cwr', mimeType: 'application/octet-stream', buffer });
   await choose(Buffer.from('<script>alert(1)</script>'));
   await page.getByText('這不是重播檔。').waitFor();
-  const seed = Buffer.from(good);
-  seed[17] ^= 1;
-  await choose(seed);
+  const changed = Buffer.from(good);
+  changed[changed.length - 1] ^= 1;
+  await choose(changed);
   await page.getByText('雜湊不符').waitFor();
   await choose(good);
   await turn(0);

@@ -5,19 +5,19 @@ const files = import.meta.glob<string>('../samples/*.cwr', { query: '?inline', i
 
 export const SAMPLES = [
   {
-    id: '37c9e7c94003095d340eadb2ee86b6f4',
+    id: '55b209707cb7404279e27d89017d3d77',
     title: '斷糧對參謀',
-    note: '渡口，23 回合。紅軍想切斷補給，藍軍直取總部。',
+    note: '渡口，16 回合。紅軍想切斷補給，藍軍直取總部。',
   },
   {
-    id: '6cc51c9fbf6f57a4013a34cb3696441d',
+    id: 'ac142e9353c3eb3563f4ab11d9ac07f4',
     title: '烏龜對斷糧',
-    note: '河谷，120 回合。防守對奪城，差距很小。',
+    note: '河谷，120 回合。防守對奪城，靠分數分出勝負。',
   },
   {
-    id: 'e3eee89272a7579fa12216acc7c1f507',
+    id: 'f19e3d00987e612893d1000edc9c94e7',
     title: '參謀對烏龜',
-    note: '渡口，120 回合。最強的兩個內建對手。',
+    note: '渡口，120 回合。進攻方占下多數城市，但攻不破總部。',
   },
 ];
 
