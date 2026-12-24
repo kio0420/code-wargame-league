@@ -41,7 +41,7 @@ async function watch(name, options) {
   await button('上一回合').click();
   await turn(12);
   assert.equal(await hash(), twelve);
-  assert.match(page.url(), /#\/replay\/[0-9a-f]{32}\/12$/);
+  assert.match(page.url(), /#replay-[0-9a-f]{32}-12$/);
   for (const overlay of ['補給', '視野', '威脅', '控制區']) {
     await button(overlay).click();
     await shot(overlay);
@@ -54,7 +54,7 @@ async function watch(name, options) {
 
   // 固定網址直接打開同一回合。
   const other = await context.newPage();
-  await other.goto(page.url().replace(/\/\d+$/, '/12'));
+  await other.goto(page.url().replace(/-\d+$/, '-12'));
   await other.locator('.score').getByText('第 12 /').waitFor();
   assert.equal(await other.locator('.fine').textContent(), twelve);
   await other.close();
@@ -81,7 +81,7 @@ async function watch(name, options) {
   await choose(good);
   await turn(0);
 
-  await page.goto(`${page_url}#/replay/${'0'.repeat(32)}`);
+  await page.goto(`${page_url}#replay-${'0'.repeat(32)}`);
   await page.getByText('找不到這場重播').waitFor();
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);

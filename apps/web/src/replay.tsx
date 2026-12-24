@@ -49,7 +49,7 @@ export function ReplayPage({ engine, id, startTurn, go }: Props) {
     try {
       const opened = openFile(engine, bytes);
       localFile = bytes;
-      if (id !== 'file') return go('#/replay/file');
+      if (id !== 'file') return go('#replay-file');
       setInfo(opened);
       setError('');
     } catch (e) {
@@ -69,7 +69,7 @@ export function ReplayPage({ engine, id, startTurn, go }: Props) {
             <ul className="kinds">
               {SAMPLES.map((s) => (
                 <li key={s.id}>
-                  <button type="button" onClick={() => go(`#/replay/${s.id}`)}>
+                  <button type="button" onClick={() => go(`#replay-${s.id}`)}>
                     <b>{s.title}</b>
                     <small>{s.note}</small>
                   </button>
@@ -82,7 +82,7 @@ export function ReplayPage({ engine, id, startTurn, go }: Props) {
             <p>在本機對戰時加上 <code>--replay 檔名.cwr</code>，再從這裡開啟。檔案只在你的瀏覽器裡讀取，不會上傳。</p>
             <input type="file" accept=".cwr" aria-label="選擇重播檔" onChange={(e) => void choose(e.target.files?.[0])} />
           </section>
-          <button type="button" onClick={() => go('#/')}>回到試玩</button>
+          <button type="button" onClick={() => go('')}>回到試玩</button>
         </>
       )}
     </main>
@@ -104,6 +104,8 @@ const OVERLAYS: { id: Overlay; name: string; hint: string }[] = [
   { id: 'control', name: '控制區', hint: '附近戰力較強的一方控制這一格。越近、生命越多，戰力越強。' },
 ];
 const SPEEDS = [1, 2, 4];
+/** 內嵌在其他網頁裡時，這裡的網址別人打不開。 */
+const EMBEDDED = window.self !== window.top;
 
 function Player({ engine, info, id, startTurn, go }: Omit<Props, 'id'> & { id: string; info: ReplayInfo }) {
   const last = info.turns.length - 1;
@@ -134,7 +136,7 @@ function Player({ engine, info, id, startTurn, go }: Omit<Props, 'id'> & { id: s
   useEffect(() => {
     if (playing || id === 'file') return;
     try {
-      history.replaceState(null, '', `#/replay/${id}${turn ? `/${turn}` : ''}`);
+      history.replaceState(null, '', `#replay-${id}${turn ? `-${turn}` : ''}`);
     } catch {
       // 內嵌在其他網頁裡時可能不允許，不影響播放。
     }
@@ -208,7 +210,7 @@ function Player({ engine, info, id, startTurn, go }: Omit<Props, 'id'> & { id: s
           <span className="red">紅軍 {red}</span>
           <span className="blue">藍軍 {blue}</span>
         </div>
-        <button type="button" onClick={() => go('#/replay')}>其他重播</button>
+        <button type="button" onClick={() => go('#replay')}>其他重播</button>
       </header>
 
       <Board scene={scene} playback={playback} onPlaybackEnd={finish} onPick={() => {}} overview />
@@ -260,7 +262,7 @@ function Player({ engine, info, id, startTurn, go }: Omit<Props, 'id'> & { id: s
         <button type="button" disabled={before === undefined} onClick={() => jump(before!)}>前一事件</button>
         <button type="button" disabled={after === undefined} onClick={() => jump(after!)}>後一事件</button>
         <button type="button" onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!)}>速度 {speed}×</button>
-        {id !== 'file' && <button type="button" onClick={() => void share()}>複製網址</button>}
+        {id !== 'file' && !EMBEDDED && <button type="button" onClick={() => void share()}>複製網址</button>}
       </footer>
     </div>
   );

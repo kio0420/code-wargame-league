@@ -5,7 +5,7 @@ import { Engine } from './engine';
 import { ReplayPage } from './replay';
 import './style.css';
 
-/** `#/replay/<編號>/<回合>` 是每場的固定網址；`#/replay` 是選單；其他都是試玩。 */
+/** `#replay-<編號>-<回合>` 是每場的固定網址；`#replay` 是選單；其他都是試玩。 */
 function Root({ engine }: { engine: Engine }) {
   const [route, setRoute] = useState(() => location.hash);
   useEffect(() => {
@@ -17,11 +17,11 @@ function Root({ engine }: { engine: Engine }) {
     location.hash = to;
     setRoute(to);
   }, []);
-  const [, page, id, turn] = route.split('/');
-  return page === 'replay' ? (
+  const [page, id, turn] = route.split('-');
+  return page === '#replay' ? (
     <ReplayPage key={id ?? ''} engine={engine} id={id ?? null} startTurn={Number(turn) || 0} go={go} />
   ) : (
-    <App engine={engine} onReplays={() => go('#/replay')} />
+    <App engine={engine} onReplays={() => go('#replay')} />
   );
 }
 
