@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  # 參賽 PR 只動 bots/<帳號>/，由 submission.yml 檢查。
+  pull_request:
+    paths: ['**', '!bots/**', 'bots/_builtin/**']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # 工具鏈版本由 rust-toolchain.toml 固定
+      - run: rustup toolchain install
+      - run: cargo test --workspace --locked
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: 確認規則引擎能編譯成 WASM
+        run: cargo build -p game-core --target wasm32-unknown-unknown --locked
+      - name: 確認對戰範例與文件一致
+        run: |
+          cargo run -q --locked --example battles > example.txt
+          diff docs/example-battles.txt example.txt
+
+  sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdk/assemblyscript/package-lock.json
+      - run: rustup toolchain install
+      - run: npm ci --ignore-scripts
+        working-directory: sdk/assemblyscript
+      - name: 確認兩種 SDK 結果相同，而且範本可用
+        run: npm test
+        working-directory: sdk/assemblyscript
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: rustup toolchain install
+      - run: npm ci --ignore-scripts
+        working-directory: apps/web
+      - run: npm run build
+        working-directory: apps/web
+      - name: 確認 WASM 與原生引擎的每回合雜湊相同
+        run: npm test
+        working-directory: apps/web
+      - name: 在瀏覽器裡測試練兵場、教學、重播與聯賽
+        run: npm run e2e
+        working-directory: apps/web
+        env:
+          CHANNEL: chrome

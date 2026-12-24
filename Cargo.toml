@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+exclude = ["sdk/rust/template"]
+members = ["bots/_builtin", "crates/bot-abi", "crates/bot-host", "crates/bot-input", "crates/game-core", "crates/game-wasm", "crates/league-cli", "crates/replay", "sdk/rust"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+
+# 第三方套件（主要是 Wasmtime）不最佳化時，載入一支指揮官要好幾秒。
+[profile.dev.package."*"]
+opt-level = 2
+
+# 只加快測試；溢位檢查與除錯斷言維持開啟。
+[profile.test]
+opt-level = 2
+
+# 網頁版要小；CLI 不用，否則建置 Wasmtime 會很久。
+[profile.web]
+inherits = "release"
+lto = true
+codegen-units = 1

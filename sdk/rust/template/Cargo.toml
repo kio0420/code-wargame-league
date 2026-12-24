@@ -1,0 +1,18 @@
+[package]
+name = "bot"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wargame-sdk = { path = "../../sdk/rust" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+# 自成一個 workspace，不影響聯賽本身的建置。
+[workspace]

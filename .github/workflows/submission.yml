@@ -1,0 +1,66 @@
+name: 參賽檢查
+
+# 只能用 pull_request：它沒有機密，權杖也只能讀取。不可改成 pull_request_target、
+# workflow_run 或 issue_comment，見 docs/SECURITY.md。
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: submission-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # 不可信的文字只經由環境變數傳遞，不直接寫進指令。
+      AUTHOR: ${{ github.event.pull_request.user.login }}
+      MAINTAINER: ${{ contains(fromJSON('["OWNER", "COLLABORATOR"]'), github.event.pull_request.author_association) }}
+    steps:
+      # 檢查工具來自主分支，不是 PR。只有維護者的 PR 使用它自己的版本，才能測試工具的修改。
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ contains(fromJSON('["OWNER", "COLLABORATOR"]'), github.event.pull_request.author_association) && github.sha || github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: 編譯檢查工具
+        run: cargo build --release --locked -p league-cli
+      # 只下載 git 物件，不簽出。合併結果的第一個上層是主分支。
+      - name: 下載 PR 內容
+        run: git fetch --depth=2 --no-tags --no-recurse-submodules origin "$GITHUB_SHA"
+      - name: 檢查與試賽
+        run: |
+          options=(--base "$GITHUB_SHA^1" --head "$GITHUB_SHA" --author "$AUTHOR")
+          if [ "$MAINTAINER" = true ]; then options+=(--maintainer); fi
+          # 輸出可能引用 PR 的文字，所以先關閉 GitHub 的流程指令。
+          token=$(openssl rand -hex 16)
+          echo "::stop-commands::$token"
+          code=0
+          target/release/wargame review "${options[@]}" > result.txt 2>&1 || code=$?
+          cat result.txt
+          echo "::$token::"
+          { echo '```text'; tr -d '`' < result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+  # PR 可以修改這個流程檔，所以合併後用主分支的版本再檢查一次全部參賽者。
+  roster:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo build --release --locked -p league-cli
+      - run: |
+          token=$(openssl rand -hex 16)
+          echo "::stop-commands::$token"
+          target/release/wargame roster HEAD

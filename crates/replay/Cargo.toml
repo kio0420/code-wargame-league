@@ -1,0 +1,13 @@
+[package]
+name = "replay"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "重播檔的格式、精簡與驗證，CLI 與瀏覽器共用"
+
+[lints]
+workspace = true
+
+[dependencies]
+game-core = { path = "../game-core" }
+sha2 = "0.11.3"

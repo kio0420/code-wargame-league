@@ -1,0 +1,157 @@
+name: 每日比賽
+
+# 三個工作的權限分開，見 docs/SECURITY.md：
+# play 執行玩家的程式；verify 只看重播並建置網站；publish 不執行專案裡的任何程式。
+on:
+  schedule:
+    # 台灣時間 02:17。這個時間主分支上的程式就是當天的參賽版本。
+    - cron: '17 18 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: league
+
+jobs:
+  play:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    outputs:
+      date: ${{ steps.event.outputs.date }}
+      release: ${{ steps.event.outputs.release }}
+      done: ${{ steps.event.outputs.done }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: 決定日期，並確認今天還沒有公布結果
+        id: event
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          date=$(TZ=Asia/Taipei date +%F)
+          release=season-$(sed -n 's/^season = \([0-9]\+\)$/\1/p' seasons/current.toml)
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | .tag_name as $tag | .assets[] | "\($tag) \(.name)"')
+          done=false
+          if grep -qxF "$release $date.json" <<< "$releases"; then
+            done=true
+            echo "$date 的結果已經公布，不重複比賽"
+          fi
+          { echo "date=$date"; echo "release=$release"; echo "done=$done"; } >> "$GITHUB_OUTPUT"
+      - if: steps.event.outputs.done == 'false'
+        run: rustup toolchain install && cargo build --release --locked -p league-cli
+      - name: 比賽
+        if: steps.event.outputs.done == 'false'
+        env:
+          DATE: ${{ steps.event.outputs.date }}
+        run: |
+          # 輸出可能引用玩家的文字，所以先關閉 GitHub 的流程指令。
+          echo "::stop-commands::$(openssl rand -hex 16)"
+          target/release/wargame league play --date "$DATE" --out raw
+      - if: steps.event.outputs.done == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: raw
+          path: raw
+          retention-days: 7
+
+  verify:
+    needs: play
+    if: needs.play.outputs.done == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      DATE: ${{ needs.play.outputs.date }}
+      RELEASE: ${{ needs.play.outputs.release }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: rustup toolchain install && cargo build --release --locked -p league-cli
+      - name: 建置網站
+        working-directory: apps/web
+        run: npm ci --ignore-scripts && npm run build && rm dist/standalone.html
+      - name: 下載本季之前的結果
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p past
+          names=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name == env.RELEASE) | .assets[].name')
+          if grep -q '\.json$' <<< "$names"; then
+            gh release download "$RELEASE" --dir past --pattern '*.json'
+          fi
+          # 網站只保留最近 7 天的重播，今天算一天。
+          for name in $(grep '\.tar\.gz$' <<< "$names" | sort | tail -n 6); do
+            gh release download "$RELEASE" --dir past --pattern "$name"
+          done
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: raw
+          path: raw
+      - name: 由重播重算結果
+        run: |
+          # 少了這行，tee 會蓋掉驗證失敗，讓不可信的結果被公布。
+          set -o pipefail
+          echo "::stop-commands::$(openssl rand -hex 16)"
+          target/release/wargame league verify --date "$DATE" --input raw --site apps/web/dist --past past | tee result.txt
+          { echo '```text'; tr -d '`' < result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: 封存今天的結果，並放回最近幾天的重播
+        run: |
+          mkdir archive
+          cp "apps/web/dist/league/$DATE.json" archive/
+          tar -czf "archive/$DATE.tar.gz" -C apps/web/dist replays
+          for file in past/*.tar.gz; do
+            if [ -e "$file" ]; then tar -xzf "$file" -C apps/web/dist replays; fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive
+          path: archive
+          retention-days: 7
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: apps/web/dist
+
+  publish:
+    needs: [play, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # 只有這個工作可以寫入，而且只上傳 verify 產生的檔案。
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      DATE: ${{ needs.play.outputs.date }}
+      RELEASE: ${{ needs.play.outputs.release }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archive
+          path: archive
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deploy
+      # JSON 最後上傳，它存在就代表今天已經完成；中途失敗時重跑會得到相同結果。
+      - name: 封存到本季的 Release
+        run: |
+          if ! gh release view "$RELEASE" > /dev/null 2>&1; then
+            gh release create "$RELEASE" --target "$GITHUB_SHA" --latest=false --title "$RELEASE" \
+              --notes '每日結果（.json）與全部重播（.tar.gz）。每份結果都記錄當時的 commit 與規則版本。'
+          fi
+          gh release upload "$RELEASE" "archive/$DATE.tar.gz" --clobber
+          gh release upload "$RELEASE" "archive/$DATE.json" --clobber

@@ -1,0 +1,4 @@
+{
+  "extends": "../../sdk/assemblyscript/node_modules/assemblyscript/std/assembly.json",
+  "include": ["src/**/*.ts"]
+}

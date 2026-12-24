@@ -1,0 +1,4 @@
+disallowed-types = [
+    { path = "f32", reason = "規則引擎禁止浮點數" },
+    { path = "f64", reason = "規則引擎禁止浮點數" },
+]

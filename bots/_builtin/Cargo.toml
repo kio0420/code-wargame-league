@@ -1,0 +1,42 @@
+[package]
+name = "builtin-bots"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "五個內建對手，編譯成和玩家相同的 WASM 指揮官"
+
+[dependencies]
+wargame-sdk = { path = "../../sdk/rust" }
+
+# 編譯成 WASM 時不需要沙箱。
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+bot-abi = { path = "../../crates/bot-abi" }
+game-core = { path = "../../crates/game-core" }
+bot-host = { path = "../../crates/bot-host" }
+
+[[example]]
+name = "recruit"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "charge"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "turtle"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "raider"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "staff"
+crate-type = ["cdylib"]
+
+# WASM 匯出需要 `#[unsafe(no_mangle)]`，所以不沿用 workspace 的 forbid。
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
