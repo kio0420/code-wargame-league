@@ -125,7 +125,7 @@ function Menu({ go, onHelp }: { go: (route: string) => void; onHelp: () => void 
         </ol>
         <div className="commands">
           <button type="button" onClick={onHelp}>完整規則</button>
-          <button type="button" onClick={() => go('#')}>去練兵場</button>
+          <button type="button" onClick={() => go('#arena')}>去練兵場</button>
         </div>
       </section>
       <section>
@@ -217,7 +217,7 @@ function Play({ engine: shared, rules, number, go, onHelp }: PlayProps) {
         <>
           <button type="button" className={passed ? '' : 'main'} onClick={retry}>再試一次</button>
           {passed && (
-            <button type="button" className="main" onClick={() => go(number < LESSONS.length ? `#learn-${number + 1}` : '#')}>
+            <button type="button" className="main" onClick={() => go(number < LESSONS.length ? `#learn-${number + 1}` : '#arena')}>
               {number < LESSONS.length ? '下一課' : '去練兵場'}
             </button>
           )}

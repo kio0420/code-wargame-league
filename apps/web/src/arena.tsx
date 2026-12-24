@@ -78,7 +78,7 @@ async function duel(
   }
 }
 
-export function Arena({ engine: shared, go }: { engine: Engine; go: (route: string) => void }) {
+export function Arena({ engine: shared, league, go }: { engine: Engine; league: boolean; go: (route: string) => void }) {
   // 教學與練兵場各用一份引擎，才不會互相覆蓋進行中的對戰。
   const [engine] = useState(() => shared.fork());
   const rules = useMemo(() => engine.rules(), [engine]);
@@ -116,6 +116,7 @@ export function Arena({ engine: shared, go }: { engine: Engine; go: (route: stri
 
   const links = (
     <>
+      {league && <button type="button" onClick={() => go('#')}>聯賽</button>}
       <button type="button" onClick={() => go('#learn')}>教學</button>
       <button type="button" onClick={() => go('#replay')}>看重播</button>
       <button type="button" onClick={() => setHelp(true)}>規則</button>

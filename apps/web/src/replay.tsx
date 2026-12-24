@@ -10,10 +10,12 @@ interface Props {
   /** `null` 是選單，`file` 是剛從電腦開啟的檔案。 */
   id: string | null;
   startTurn: number;
+  /** 聯賽場次的雙方名稱。 */
+  title: string | null;
   go: (route: string) => void;
 }
 
-const openFile = (engine: Engine, bytes: Uint8Array) =>
+export const openFile = (engine: Engine, bytes: Uint8Array) =>
   engine.openReplay(bytes, MAPS.map((m) => ({ id: m.id, map: m.text })));
 
 /** 最近從電腦開啟的檔案。只留在記憶體，不會上傳。 */
@@ -23,7 +25,7 @@ export function openLocal(file: Uint8Array) {
   localFile = file;
 }
 
-export function ReplayPage({ engine, id, startTurn, go }: Props) {
+export function ReplayPage({ engine, id, startTurn, title, go }: Props) {
   const [info, setInfo] = useState<ReplayInfo | null>(null);
   const [error, setError] = useState('');
 
@@ -61,7 +63,7 @@ export function ReplayPage({ engine, id, startTurn, go }: Props) {
     }
   };
 
-  if (info) return <Player key={info.id} engine={engine} info={info} id={id!} startTurn={startTurn} go={go} />;
+  if (info) return <Player key={info.id} engine={engine} info={info} id={id!} startTurn={startTurn} title={title} go={go} />;
   return (
     <main className="menu">
       <h1>看重播</h1>
@@ -86,7 +88,7 @@ export function ReplayPage({ engine, id, startTurn, go }: Props) {
             <p>在練兵場打完一場，就能直接看重播。在本機對戰時，可以加上 <code>--replay 檔名.cwr</code>，再從這裡開啟。檔案只在你的瀏覽器裡讀取，不會上傳。</p>
             <input type="file" accept=".cwr" aria-label="選擇重播檔" onChange={(e) => void choose(e.target.files?.[0])} />
           </section>
-          <button type="button" onClick={() => go('')}>去練兵場</button>
+          <button type="button" onClick={() => go('#arena')}>去練兵場</button>
         </>
       )}
     </main>
@@ -111,7 +113,7 @@ const SPEEDS = [1, 2, 4];
 /** 內嵌在其他網頁裡時，這裡的網址別人打不開。 */
 const EMBEDDED = window.self !== window.top;
 
-function Player({ engine, info, id, startTurn, go }: Omit<Props, 'id'> & { id: string; info: ReplayInfo }) {
+function Player({ engine, info, id, startTurn, title, go }: Omit<Props, 'id'> & { id: string; info: ReplayInfo }) {
   const last = info.turns.length - 1;
   const [turn, setTurn] = useState(() => Math.min(Math.max(0, Math.trunc(startTurn)), last));
   const [view, setView] = useState<View>('all');
@@ -211,7 +213,7 @@ function Player({ engine, info, id, startTurn, go }: Omit<Props, 'id'> & { id: s
   return (
     <div className="app">
       <header>
-        <h1>重播：{mapName(info.map)}</h1>
+        <h1>{title ?? `重播：${mapName(info.map)}`}</h1>
         <div className="score">
           <span>第 {turn} / {last} 回合</span>
           <span className="red">紅軍 {red}</span>

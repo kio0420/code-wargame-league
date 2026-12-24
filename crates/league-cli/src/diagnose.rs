@@ -1,21 +1,17 @@
 //! 給作者的診斷：單場的失誤與運算量，以及對每種內建對手的勝率。
-use std::sync::{
-    Mutex,
-    atomic::{AtomicUsize, Ordering},
-};
-
 use bot_host::{MatchRecord, Sandbox, TURN_FUEL, play};
 use game_core::{Map, Order, Side};
 use replay::{Diagnosis, Playback, Report};
 
-use crate::{BUILTIN, CROSSING, VALLEY, load, play_error, recording::reason};
+use crate::{BUILTIN, CROSSING, VALLEY, load, parallel, play_error, recording::reason};
 
 const STYLES: [&str; 3] = ["進攻型", "防守型", "其他"];
 
 /// 運算量超過上限的這個百分比時提醒作者。
 const FUEL_WARNING: u64 = 80;
 const MAX_SEEDS: u64 = 100;
-const MAPS: [(&str, &str, &str); 2] = [("河谷", "valley", VALLEY), ("渡口", "crossing", CROSSING)];
+pub const MAPS: [(&str, &str, &str); 2] =
+    [("河谷", "valley", VALLEY), ("渡口", "crossing", CROSSING)];
 
 /// 用完整的命令重算，所以包含重播檔會捨去的無效命令。
 fn playback(map: &Map, record: &MatchRecord) -> Result<Playback, String> {
@@ -166,41 +162,12 @@ pub fn many(path: &str, label: &str, seeds: u64) -> Result<usize, String> {
                 .map(|f| format!("第 {} 回合{}", f.turn, f.failure)),
         })
     };
-    let next = AtomicUsize::new(0);
-    let results = Mutex::new(vec![]);
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    std::thread::scope(|scope| {
-        for _ in 0..threads {
-            let worker = || {
-                loop {
-                    let n = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(job) = jobs.get(n) else { break };
-                    let result = fight(job);
-                    if let Ok(mut results) = results.lock() {
-                        results.push((n, result));
-                    }
-                }
-            };
-            let worker = std::thread::Builder::new()
-                .stack_size(8 * 1024 * 1024)
-                .spawn_scoped(scope, worker);
-            // 開不了更多執行緒時，其他執行緒會做完；一個都沒有則由下面檢查。
-            if worker.is_err() {
-                break;
-            }
-        }
-    });
-    let mut results = results.into_inner().map_err(|_| "對戰執行緒當掉")?;
-    if results.len() != jobs.len() {
-        return Err("有場次沒有完成，請重跑".into());
-    }
-    results.sort_by_key(|r| r.0);
+    let results = parallel::map(&jobs, fight)?;
 
     let mut scores = vec![Score::default(); enemies.len()];
     let mut total = Diagnosis::default();
     let (mut most_fuel, mut failures, mut lost) = (0, vec![], vec![]);
-    for (n, result) in results {
-        let job = &jobs[n];
+    for (job, result) in jobs.iter().zip(results) {
         let r = result?;
         scores[job.enemy].add(r.score);
         total.add(&r.diagnosis);

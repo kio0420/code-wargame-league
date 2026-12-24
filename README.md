@@ -2,7 +2,7 @@
 
 寫一支「指揮官程式」，讓它在六角格地圖上和別人的程式對戰。平台不含任何 AI 或 LLM。
 
-目前進度：M0 通過試玩驗收。M1 完成 T05（指揮官介面與沙箱）、T06（五個內建對手）、T07（官方 SDK）與 T08（惡意指揮官測試）。M2 完成 T09（重播格式與播放器）、T10（戰報與診斷）與 T11（練兵場與教學）。M3 完成 T12（PR 檢查與提交規則），下一步是 T13 每日賽程。
+目前進度：M0 通過試玩驗收。M1 完成 T05（指揮官介面與沙箱）、T06（五個內建對手）、T07（官方 SDK）與 T08（惡意指揮官測試）。M2 完成 T09（重播格式與播放器）、T10（戰報與診斷）與 T11（練兵場與教學）。M3 完成 T12（PR 檢查與提交規則）與 T13（每日賽程、排名與發布），下一步是 T14 安全審查。
 
 **想參賽？從 [十分鐘寫出第一支指揮官](sdk/README.md) 開始。**
 
@@ -14,10 +14,11 @@
 - [docs/REPORT.md](docs/REPORT.md)：戰報、關鍵時刻與診斷的計算方式
 - [docs/SECURITY.md](docs/SECURITY.md)：沙箱與安全設計
 - [CONTRIBUTING.md](CONTRIBUTING.md)：參賽規則與提交步驟
+- [docs/LEAGUE.md](docs/LEAGUE.md)：每日賽程、排名與獎項的算法，以及第一次啟用的步驟
 - [docs/DECISIONS.md](docs/DECISIONS.md)：規格沒寫明、由實作決定的事
 - [docs/example-battles.txt](docs/example-battles.txt)：兩場完整的小型對戰
 - [bots/_builtin](bots/_builtin)：五個內建對手的原始碼
-- [apps/web](apps/web)：練兵場、五堂互動教學與重播播放器
+- [apps/web](apps/web)：聯賽首頁、排行榜、練兵場、五堂互動教學與重播播放器
 
 在瀏覽器裡上課、對戰或看重播（需要 Rust 與 Node.js 22）：
 

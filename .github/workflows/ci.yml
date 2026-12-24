@@ -64,7 +64,7 @@ jobs:
 
   web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -82,7 +82,7 @@ jobs:
       - name: 確認 WASM 與原生引擎的每回合雜湊相同
         run: npm test
         working-directory: apps/web
-      - name: 在瀏覽器裡玩完一場
+      - name: 在瀏覽器裡測試練兵場、教學、重播與聯賽
         run: npm run e2e
         working-directory: apps/web
         env:

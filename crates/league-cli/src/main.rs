@@ -1,6 +1,8 @@
 //! `wargame`：檢查指揮官、在本機對戰、查看二進位訊息。
 mod diagnose;
 mod json;
+mod league;
+mod parallel;
 mod precheck;
 mod project;
 mod recording;
@@ -51,6 +53,12 @@ const HELP: &str = "\
 
   wargame roster [版本]
       檢查某個 git 版本裡的所有參賽者，預設是 HEAD。
+
+  wargame league play --date <日期> --out <資料夾>
+      執行目前版本所有參賽者的每日比賽，存下重播。
+
+  wargame league verify --date <日期> --input <資料夾> --site <資料夾> [--past <資料夾>]
+      由重播重算結果與排名，產生網站資料。不執行任何指揮官。
 
   wargame builtin
       列出內建對手。
@@ -172,6 +180,21 @@ fn run(args: Vec<String>) -> Result<(), String> {
             author,
             maintainer: !rest.is_empty(),
         }),
+        ["league", "play", "--date", date, "--out", out] => league::play(date, Path::new(out)),
+        [
+            "league",
+            "verify",
+            "--date",
+            date,
+            "--input",
+            input,
+            "--site",
+            site,
+            ref rest @ ..,
+        ] if matches!(rest, [] | ["--past", _]) => {
+            let past = rest.get(1).map(Path::new);
+            league::verify(date, Path::new(input), Path::new(site), past)
+        }
         ["roster"] => review::roster("HEAD"),
         ["roster", revision] => review::roster(revision),
         ["builtin"] => {

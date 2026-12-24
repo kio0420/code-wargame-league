@@ -37,6 +37,18 @@ impl Reason {
         Reason::BadOutput,
         Reason::BadDeployment,
     ];
+
+    /// 給 JSON 使用的名稱。
+    pub fn key(self) -> &'static str {
+        match self {
+            Reason::OutOfFuel => "out_of_fuel",
+            Reason::Crashed => "crashed",
+            Reason::StackOverflow => "stack_overflow",
+            Reason::TooMuchMemory => "too_much_memory",
+            Reason::BadOutput => "bad_output",
+            Reason::BadDeployment => "bad_deployment",
+        }
+    }
 }
 
 /// 陣列一律依紅、藍排列。

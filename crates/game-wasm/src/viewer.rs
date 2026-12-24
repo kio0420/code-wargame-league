@@ -92,7 +92,7 @@ pub fn open(file: &str, maps: &[NamedMap]) -> Result<(Playback, Value), String> 
         "info": describe_map(&map),
         "seed": replay.seed.to_string(),
         "turns": turns,
-        "forfeits": playback.forfeits.map(|r| r.map(reason)),
+        "forfeits": playback.forfeits.map(|r| r.map(Reason::key)),
         "winner": playback.winner().map(side),
         "outcome": playback.last().outcome().map(outcome),
     });
@@ -170,17 +170,6 @@ fn mismatch(m: Mismatch) -> String {
             format!("第 {turn} 回合的雜湊不符。這份重播被更動過，或不是由正式引擎產生。")
         }
         Mismatch::Ending => "重播檔的結尾和規則不符，內容已被更動。".into(),
-    }
-}
-
-fn reason(r: Reason) -> &'static str {
-    match r {
-        Reason::OutOfFuel => "out_of_fuel",
-        Reason::Crashed => "crashed",
-        Reason::StackOverflow => "stack_overflow",
-        Reason::TooMuchMemory => "too_much_memory",
-        Reason::BadOutput => "bad_output",
-        Reason::BadDeployment => "bad_deployment",
     }
 }
 

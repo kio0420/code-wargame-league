@@ -37,7 +37,7 @@ pub struct Manifest {
     pub name: String,
     pub display_name: String,
     author: String,
-    language: String,
+    pub language: String,
     source: String,
     pub wasm_sha256: String,
     license: String,
@@ -52,6 +52,14 @@ pub fn parse(bytes: Vec<u8>) -> Result<Manifest, String> {
 
 /// 通過檢查時回傳 WASM 的大小與說明檔。
 pub fn check(folder: &Path) -> Result<(usize, Manifest), String> {
+    let checked = check_files(folder)?;
+    let path = folder.join("bot.wasm");
+    crate::precheck::check(path.to_str().ok_or("路徑不是 UTF-8 文字")?)?;
+    Ok(checked)
+}
+
+/// 只檢查檔案，不編譯 WASM。
+pub fn check_files(folder: &Path) -> Result<(usize, Manifest), String> {
     // 去掉結尾的斜線，否則下面會看到連結指向的資料夾，而不是連結本身。
     let folder: PathBuf = folder.components().collect();
     require_folder(&folder)?;
@@ -71,12 +79,10 @@ pub fn check(folder: &Path) -> Result<(usize, Manifest), String> {
     check_top_level(&folder, parts[0])?;
     check_source(&source)?;
 
-    let path = folder.join("bot.wasm");
-    let wasm = read(&path, MAX_WASM_BYTES)?;
+    let wasm = read(&folder.join("bot.wasm"), MAX_WASM_BYTES)?;
     if sha256(&wasm) != hash {
         return Err("bot.wasm 和 manifest.toml 的 wasm_sha256 不符，請重新執行 build".into());
     }
-    crate::precheck::check(path.to_str().ok_or("路徑不是 UTF-8 文字")?)?;
     Ok((wasm.len(), manifest))
 }
 

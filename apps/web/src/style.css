@@ -140,7 +140,24 @@ table { border-collapse: collapse; font-size: 14px; white-space: nowrap; }
 th, td { padding: 5px 9px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
 th:first-child { text-align: left; }
 
+a.button { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 12px; border: 1px solid #66736a; border-radius: 4px; background: #39443d; text-decoration: none; }
+.menu.wide { max-width: 960px; }
+.top { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.showcase { position: relative; height: min(420px, 60vh); background: #1b211d; }
+.showcase .board { height: 100%; }
+/* 首頁要能捲動，所以這張地圖只能看。 */
+.showcase canvas { pointer-events: none; }
+.showcase .zoom { display: none; }
+.showcase > span { position: absolute; left: 10px; top: 8px; padding: 2px 8px; border-radius: 4px; background: var(--table); font-size: 14px; }
+.name { min-height: 44px; text-align: left; }
+.ranking th:nth-child(2), .ranking td:nth-child(2) { text-align: left; }
+.awards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+.awards li { padding: 8px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+.awards li button:last-child { margin-top: 6px; }
+.facts { padding-left: 1.2em; }
+
 @media (max-width: 760px) {
+  .showcase { height: 290px; }
   /* 教學的整張地圖都要點得到，縮放鈕放到地圖外面。 */
   .app:has(.lesson) .board { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
   .app:has(.lesson) .zoom { position: static; grid-auto-flow: column; justify-content: end; padding: 4px 12px; }

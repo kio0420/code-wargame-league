@@ -1,3 +1,5 @@
+import { embeddedReplay } from './league-data';
+
 /** 內建對手的示範戰役。檔案由 crates/league-cli/tests/replay.rs 核對，見該處說明。 */
 const files = import.meta.glob<string>('../samples/*.cwr', { query: '?inline', import: 'default', eager: true });
 
@@ -24,7 +26,9 @@ export async function fetchReplay(id: string): Promise<Uint8Array> {
   if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('網址裡的重播編號不正確。');
   const embedded = files[`../samples/${id}.cwr`];
   if (embedded) return Uint8Array.from(atob(embedded.split(',')[1]!), (c) => c.charCodeAt(0));
+  const league = embeddedReplay(id);
+  if (league) return Uint8Array.from(atob(league), (c) => c.charCodeAt(0));
   const reply = await fetch(`replays/${id}.cwr`).catch(() => null);
-  if (!reply?.ok) throw new Error('找不到這場重播，可能已經過期。');
+  if (!reply?.ok) throw new Error('找不到這場重播，網站只保留最近 7 天，更早的在 GitHub 的 Releases。');
   return new Uint8Array(await reply.arrayBuffer());
 }

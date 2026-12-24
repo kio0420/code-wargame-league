@@ -29,7 +29,7 @@ git fetch upstream main
 cargo wargame review --base upstream/main --head HEAD --author <帳號>
 ```
 
-檢查通過後由維護者合併。要更新指揮官就再開一個 PR；要退出就開一個刪除自己資料夾的 PR。
+檢查通過後由維護者合併，隔天的[每日比賽](docs/LEAGUE.md)就會出賽。要更新指揮官就再開一個 PR；要退出就開一個刪除自己資料夾的 PR。
 
 ## 自動檢查的內容
 

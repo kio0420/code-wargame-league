@@ -67,8 +67,7 @@ pub fn pull_request(options: &Options) -> Result<(), String> {
         println!("{own} 已移除，這是退出聯賽的 PR，檢查通過");
         return Ok(());
     }
-    let entry = Entry::open(&head, author)?;
-    check_unique(&entry, &others(&head, &names, author)?)?;
+    let entry = Entry::checked(&head, &names, author, true)?;
     println!(
         "檔案檢查通過：{}（{} 位元組）\n",
         entry.manifest.display_name, entry.size
@@ -93,12 +92,8 @@ pub fn roster(revision: &str) -> Result<(), String> {
     let names = folders(&head)?;
     let mut bad = 0;
     for name in &names {
-        let result = Entry::open(&head, name).and_then(|entry| {
-            check_unique(&entry, &others(&head, &names, name)?)?;
-            Ok(entry.manifest.display_name.clone())
-        });
-        match result {
-            Ok(shown) => println!("{name}：{shown}，通過"),
+        match Entry::checked(&head, &names, name, true) {
+            Ok(entry) => println!("{name}：{}，通過", entry.manifest.display_name),
             Err(why) => {
                 bad += 1;
                 println!("{}：{why}", clean(name));
@@ -119,22 +114,39 @@ fn is_entry(path: &[u8]) -> bool {
 }
 
 /// 取出到暫存資料夾、通過檔案檢查的參賽者。離開時刪除暫存檔。
-struct Entry {
+pub struct Entry {
     root: Temporary,
     account: String,
-    manifest: Manifest,
+    pub manifest: Manifest,
     size: usize,
 }
 
 impl Entry {
-    fn open(commit: &str, account: &str) -> Result<Self, String> {
+    /// 完整檢查一位參賽者，包含和 `names` 裡的其他人比對。`compile` 決定要不要試編譯 WASM。
+    pub fn checked(
+        commit: &str,
+        names: &[String],
+        account: &str,
+        compile: bool,
+    ) -> Result<Self, String> {
+        let entry = Entry::open(commit, account, compile)?;
+        check_unique(&entry, &others(commit, names, account)?)?;
+        Ok(entry)
+    }
+
+    fn open(commit: &str, account: &str, compile: bool) -> Result<Self, String> {
         submission::check_account(account)?;
         let root = Temporary::new()?;
         let folder = root.0.join(account);
         extract(commit, account, &folder)?;
         // 錯誤訊息顯示 repo 裡的位置，而不是暫存資料夾。
-        let (size, manifest) = submission::check(&folder)
-            .map_err(|e| e.replace(&root.0.display().to_string(), "bots"))?;
+        let check = if compile {
+            submission::check
+        } else {
+            submission::check_files
+        };
+        let (size, manifest) =
+            check(&folder).map_err(|e| e.replace(&root.0.display().to_string(), "bots"))?;
         Ok(Entry {
             root,
             account: account.into(),
@@ -143,7 +155,7 @@ impl Entry {
         })
     }
 
-    fn folder(&self) -> PathBuf {
+    pub fn folder(&self) -> PathBuf {
         self.root.0.join(&self.account)
     }
 }
@@ -238,7 +250,7 @@ fn blob(line: &[u8]) -> Result<Blob, String> {
 }
 
 /// `bots/` 裡除了內建對手以外的所有名稱，依字典順序。
-fn folders(commit: &str) -> Result<Vec<String>, String> {
+pub fn folders(commit: &str) -> Result<Vec<String>, String> {
     let listing = git(&["ls-tree", "-z", "--name-only", commit, "--", "bots/"])?;
     let names: Vec<String> = split(&listing)
         .map(|p| String::from_utf8_lossy(p).replacen("bots/", "", 1))
@@ -307,7 +319,7 @@ fn check_unique(entry: &Entry, others: &[Other]) -> Result<(), String> {
     Ok(())
 }
 
-fn commit(revision: &str) -> Result<String, String> {
+pub fn commit(revision: &str) -> Result<String, String> {
     let wanted = format!("{revision}^{{commit}}");
     let id = git(&[
         "rev-parse",
