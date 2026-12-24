@@ -48,6 +48,7 @@ async function visit(name, options) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('response', (r) => r.ok() || errors.push(`${r.status()} ${r.url()}`));
   page.on('dialog', () => errors.push('玩家的名稱被當成程式執行'));
   const shot = (step) => shots && page.screenshot({ path: `${shots}/${name}-league-${step}.png` });
   const button = (label) => page.getByRole('button', { name: label, exact: true });
