@@ -40,6 +40,9 @@ impl Repo {
             .current_dir(&self.0)
             .args(["-c", "user.name=test", "-c", "user.email=test@example.com"])
             .args(["-c", "commit.gpgsign=false"])
+            // 種子來自 commit 雜湊，所以時間也要固定，每次測試才會打同樣的比賽。
+            .env("GIT_AUTHOR_DATE", "2027-01-01T00:00:00Z")
+            .env("GIT_COMMITTER_DATE", "2027-01-01T00:00:00Z")
             .args(args)
             .stdin(Stdio::null())
             .output()
