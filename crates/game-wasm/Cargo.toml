@@ -10,8 +10,10 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 game-core = { path = "../game-core" }
+replay = { path = "../replay" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+wargame-sdk = { path = "../../sdk/rust" }
 
 # 只有 abi 模組可以使用 unsafe，所以不沿用 workspace 的 forbid。
 [lints.rust]

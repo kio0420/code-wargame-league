@@ -479,8 +479,10 @@ name = "game-wasm"
 version = "0.1.0"
 dependencies = [
  "game-core",
+ "replay",
  "serde",
  "serde_json",
+ "wargame-sdk",
 ]
 
 [[package]]
@@ -571,6 +573,7 @@ dependencies = [
  "bot-abi",
  "bot-host",
  "game-core",
+ "replay",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -719,6 +722,14 @@ dependencies = [
  "rustc-hash",
  "serde",
  "smallvec",
+]
+
+[[package]]
+name = "replay"
+version = "0.1.0"
+dependencies = [
+ "game-core",
+ "sha2 0.11.3",
 ]
 
 [[package]]

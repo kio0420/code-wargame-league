@@ -2,6 +2,7 @@
 mod json;
 mod precheck;
 mod project;
+mod recording;
 mod submission;
 
 use std::{
@@ -26,12 +27,16 @@ const HELP: &str = "\
   wargame check <bot.wasm 或資料夾>
       檢查指揮官能不能參賽。資料夾會一併檢查 manifest.toml 與原始碼，例如 bots/my-name。
 
-  wargame run <紅方.wasm> <藍方.wasm> [--map 地圖檔] [--seed 數字] [--json] [--dump 資料夾]
+  wargame run <紅方.wasm> <藍方.wasm> [--map 地圖檔] [--seed 數字] [--replay 檔案] [--json] [--dump 資料夾]
       讓兩個指揮官打一場。檔案也可以換成內建對手，例如 builtin:charge。
       --map   預設是內建的河谷地圖
       --seed  預設是 1，相同種子的結果必定相同
+      --replay 把重播存成檔案，可以在網頁上播放
       --json  輸出完整紀錄，包含每回合命令、fuel 與狀態雜湊
       --dump  把每回合送給指揮官的輸入與收到的命令存成檔案，供除錯使用
+
+  wargame replay <檔案> [--map 地圖檔]
+      重算重播並驗證內容沒有被更動。
 
   wargame builtin
       列出內建對手。
@@ -70,6 +75,7 @@ const BUILTIN: [(&str, &str, &[u8]); 5] = [
 ];
 
 const VALLEY: &str = include_str!("../../../maps/valley.txt");
+const CROSSING: &str = include_str!("../../../maps/crossing.txt");
 
 fn main() -> ExitCode {
     // 指揮官與主程式共用堆疊；Windows 主執行緒的堆疊較小，改在足夠大的執行緒執行。
@@ -110,6 +116,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
             println!("{}", json::pretty(&value));
             Ok(())
         }
+        ["replay", path] => recording::check(path, None),
+        ["replay", path, "--map", map] => recording::check(path, Some(map)),
         ["builtin"] => {
             for (name, about, _) in BUILTIN {
                 println!("builtin:{name:8} {about}");
@@ -131,12 +139,14 @@ struct Options<'a> {
     seed: u64,
     json: bool,
     dump: Option<PathBuf>,
+    replay: Option<PathBuf>,
 }
 
 impl<'a> Options<'a> {
     fn parse(args: &[&'a str]) -> Result<Self, String> {
         let mut bots = vec![];
-        let (mut map, mut seed, mut json, mut dump) = (None, 1, false, None);
+        let (mut map, mut seed, mut json) = (None, 1, false);
+        let (mut dump, mut replay) = (None, None);
         let mut args = args.iter();
         while let Some(&arg) = args.next() {
             let mut value = || args.next().copied().ok_or(format!("{arg} 後面缺少內容"));
@@ -148,6 +158,7 @@ impl<'a> Options<'a> {
                         .map_err(|_| "--seed 必須是 0 以上的整數".to_string())?;
                 }
                 "--dump" => dump = Some(value()?.into()),
+                "--replay" => replay = Some(value()?.into()),
                 "--json" => json = true,
                 _ if arg.starts_with('-') => return Err(format!("沒有 {arg} 這個選項")),
                 _ => bots.push(arg),
@@ -162,6 +173,7 @@ impl<'a> Options<'a> {
             seed,
             json,
             dump,
+            replay,
         })
     }
 }
@@ -170,12 +182,16 @@ fn read(path: &str) -> Result<Vec<u8>, String> {
     submission::read(Path::new(path), MAX_WASM_BYTES)
 }
 
+fn read_map(path: &str) -> Result<Map, String> {
+    let text = String::from_utf8(read(path)?).map_err(|_| "地圖檔不是 UTF-8 文字")?;
+    Map::parse(&text).map_err(|e| format!("地圖檔有誤：{e:?}"))
+}
+
 fn fight(options: &Options) -> Result<(), String> {
-    let text = match options.map {
-        Some(path) => String::from_utf8(read(path)?).map_err(|_| "地圖檔不是 UTF-8 文字")?,
-        None => VALLEY.into(),
+    let map = match options.map {
+        Some(path) => read_map(path)?,
+        None => Map::parse(VALLEY).map_err(|e| format!("內建地圖有誤：{e:?}"))?,
     };
-    let map = Map::parse(&text).map_err(|e| format!("地圖檔有誤：{e:?}"))?;
     let sandbox = Sandbox::new().map_err(|e| e.0)?;
     let load = |path: &str| -> Result<Commander, String> {
         let wasm = match path.strip_prefix("builtin:") {
@@ -201,10 +217,17 @@ fn fight(options: &Options) -> Result<(), String> {
     if let Some(folder) = &options.dump {
         dump(folder, &map, &record)?;
     }
+    let saved = match &options.replay {
+        Some(path) => Some(recording::save(path, &map, &record)?),
+        None => None,
+    };
     if options.json {
         println!("{}", json::pretty(&json::record(&record)));
     } else {
         summary(&record);
+        if let Some(id) = saved {
+            println!("重播編號：{id}");
+        }
     }
     Ok(())
 }

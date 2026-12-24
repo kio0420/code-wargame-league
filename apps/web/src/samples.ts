@@ -1,0 +1,30 @@
+/** 內建對手的示範戰役。檔案由 crates/league-cli/tests/replay.rs 核對，見該處說明。 */
+const files = import.meta.glob<string>('../samples/*.cwr', { query: '?inline', import: 'default', eager: true });
+
+export const SAMPLES = [
+  {
+    id: '37c9e7c94003095d340eadb2ee86b6f4',
+    title: '斷糧對參謀',
+    note: '渡口，23 回合。紅軍想切斷補給，藍軍直取總部。',
+  },
+  {
+    id: '6cc51c9fbf6f57a4013a34cb3696441d',
+    title: '烏龜對斷糧',
+    note: '河谷，120 回合。防守對奪城，差距很小。',
+  },
+  {
+    id: 'e3eee89272a7579fa12216acc7c1f507',
+    title: '參謀對烏龜',
+    note: '渡口，120 回合。最強的兩個內建對手。',
+  },
+];
+
+/** 取得重播檔：示範戰役已經包在網頁裡，其他的從網站下載。 */
+export async function fetchReplay(id: string): Promise<Uint8Array> {
+  if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('網址裡的重播編號不正確。');
+  const embedded = files[`../samples/${id}.cwr`];
+  if (embedded) return Uint8Array.from(atob(embedded.split(',')[1]!), (c) => c.charCodeAt(0));
+  const reply = await fetch(`replays/${id}.cwr`).catch(() => null);
+  if (!reply?.ok) throw new Error('找不到這場重播，可能已經過期。');
+  return new Uint8Array(await reply.arrayBuffer());
+}

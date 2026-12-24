@@ -1,18 +1,11 @@
 import { useCallback, useMemo, useState } from 'react';
-import crossing from '../../../maps/crossing.txt?raw';
-import valley from '../../../maps/valley.txt?raw';
 import { Board, neighbors, type Playback, type Scene } from './board';
-import type { Cell, Command, Engine, Kind, Order, Placement, State, Unit } from './engine';
+import type { Cell, Command, Engine, GameEvent, Kind, Order, Placement, State, Unit } from './engine';
 import { distance, key, same } from './hex';
 import { Help } from './help';
+import { MAPS, mapText } from './maps';
 import { load, store, type Save } from './save';
 import { describe, KIND, type LogLine, place, SIDE, TERRAIN } from './text';
-
-const MAPS = [
-  { id: 'valley', name: '河谷', size: '16 × 12', text: valley },
-  { id: 'crossing', name: '渡口', size: '32 × 24', text: crossing },
-];
-const mapText = (id: string) => (MAPS.find((m) => m.id === id) ?? MAPS[0]!).text;
 
 type Mode = 'move' | 'attack' | 'bridge';
 
@@ -40,10 +33,10 @@ function restore(engine: Engine, version: number): Match | null {
   }
 }
 
-const lines = (events: Parameters<typeof describe>[0][]) =>
-  events.map(describe).filter((l): l is LogLine => l !== null);
+const lines = (events: GameEvent[]) =>
+  events.map((e) => describe(e, 'red')).filter((l): l is LogLine => l !== null);
 
-export function App({ engine }: { engine: Engine }) {
+export function App({ engine, onReplays }: { engine: Engine; onReplays: () => void }) {
   const rules = useMemo(() => engine.rules(), [engine]);
   const maxHp = useMemo(
     () => Object.fromEntries(rules.kinds.map((k) => [k.kind, k.hp])) as Record<Kind, number>,
@@ -218,7 +211,7 @@ export function App({ engine }: { engine: Engine }) {
     selected,
     reach,
     targets,
-    showSupply,
+    overlays: state && showSupply && !playback ? [{ side: 'red', cells: state.supply[0] }] : [],
     maxHp,
   };
 
@@ -235,7 +228,10 @@ export function App({ engine }: { engine: Engine }) {
         ) : (
           <span className="lead">你指揮紅軍，對手是電腦</span>
         )}
-        <button type="button" onClick={() => setHelp(true)}>規則</button>
+        <div className="links">
+          <button type="button" onClick={onReplays}>看重播</button>
+          <button type="button" onClick={() => setHelp(true)}>規則</button>
+        </div>
       </header>
 
       <Board

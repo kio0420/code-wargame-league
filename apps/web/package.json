@@ -7,7 +7,7 @@
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && tsc --noEmit && vite build && node scripts/single-file.mjs",
     "test": "node --test tests/wasm-hash.mjs",
-    "e2e": "node tests/play.mjs"
+    "e2e": "node tests/play.mjs && node tests/replay.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

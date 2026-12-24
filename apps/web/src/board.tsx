@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import type { Cell, Command, Enemy, GameEvent, Kind, MapInfo, Reach, State, Terrain, Unit } from './engine';
+import type { Cell, Command, Enemy, GameEvent, Kind, MapInfo, Reach, Side, State, Terrain, Unit } from './engine';
 import { center, key, nearestCell } from './hex';
 import { KIND } from './text';
 
@@ -23,13 +23,15 @@ export interface Scene {
   selected: number | null;
   reach: Reach[];
   targets: Cell[];
-  showSupply: boolean;
+  overlays: { side: Side; cells: Cell[] }[];
   maxHp: Record<Kind, number>;
 }
 
 export interface Playback {
   before: State;
   events: GameEvent[];
+  /** 播放倍速，預設 1。 */
+  speed?: number;
 }
 
 interface View {
@@ -43,11 +45,13 @@ interface Props {
   playback: Playback | null;
   onPlaybackEnd: () => void;
   onPick: (at: Cell) => void;
+  /** 一開始顯示整張地圖，而不是己方總部。 */
+  overview?: boolean;
 }
 
 const PHASE = { ranged: 450, step: 150, melee: 550 };
 
-export function Board({ scene, playback, onPlaybackEnd, onPick }: Props) {
+export function Board({ scene, playback, onPlaybackEnd, onPick, overview = false }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<View | null>(null);
   const { map } = scene;
@@ -106,7 +110,7 @@ export function Board({ scene, playback, onPlaybackEnd, onPick }: Props) {
     const el = canvas.current;
     if (!el) return;
     const fit = Math.min(el.clientWidth / (size.w + 0.6), el.clientHeight / (size.h + 0.6));
-    const scale = Math.max(fit, 23);
+    const scale = overview ? fit : Math.max(fit, 23);
     const [cx, cy] = center(map.hq[0]);
     view.current = {
       scale,
@@ -114,7 +118,7 @@ export function Board({ scene, playback, onPlaybackEnd, onPick }: Props) {
       y: el.clientHeight / 2 - cy * scale,
     };
     clamp();
-  }, [map, size, clamp]);
+  }, [map, size, clamp, overview]);
 
   useEffect(() => {
     const el = canvas.current;
@@ -139,7 +143,7 @@ export function Board({ scene, playback, onPlaybackEnd, onPick }: Props) {
     const start = performance.now();
     let frame = 0;
     const tick = (now: number) => {
-      const clock = now - start;
+      const clock = (now - start) * (playback.speed ?? 1);
       if (clock >= total) return onPlaybackEnd();
       draw(Math.max(0, clock));
       frame = requestAnimationFrame(tick);
@@ -299,15 +303,7 @@ function paint(ctx: Ctx, scene: Scene, size: { w: number; h: number }, play: (Pl
     drawCity(ctx, center(at), owner ?? null, hq >= 0);
   }
 
-  if (state && scene.showSupply && !play) {
-    const area = new Set(state.supply.map(key));
-    ctx.fillStyle = 'rgba(169,47,36,.16)';
-    for (const at of cells) {
-      if (!area.has(key(at))) continue;
-      hexPath(ctx, center(at));
-      ctx.fill();
-    }
-  }
+  for (const o of scene.overlays) for (const at of o.cells) drawOverlay(ctx, center(at), o.side);
   if (state) {
     const seen = new Set(state.visible.map(key));
     for (const at of cells) {
@@ -356,25 +352,25 @@ function paint(ctx: Ctx, scene: Scene, size: { w: number; h: number }, play: (Pl
   const paintUnit = (u: Unit | Enemy, side: 'red' | 'blue') => {
     const spot = spots?.get(`${side}${u.id}`);
     if (spot === null) return;
-    const cut = 'cut' in u ? u.cut : 0;
+    const cut = u.cut ?? 0;
     const picked = !play && side === 'red' && scene.selected === u.id;
     drawUnit(ctx, spot ?? center(u.at), side, u.kind, u.id, u.hp / maxHp[u.kind], cut, picked);
   };
-  const enemies = play ? withArrivals(play, maxHp) : state.enemies;
-  enemies.forEach((u) => paintUnit(u, 'blue'));
-  state.units.forEach((u) => paintUnit(u, 'red'));
+  const shown = (side: Side, units: (Unit | Enemy)[]) => (play ? withArrivals(play, side, units, maxHp) : units);
+  shown('blue', state.enemies).forEach((u) => paintUnit(u, 'blue'));
+  shown('red', state.units).forEach((u) => paintUnit(u, 'red'));
   if (play) drawStrikes(ctx, play);
 }
 
-/** 結算前看不到、但移動途中進入視野的敵軍。 */
-function withArrivals(play: Playback, maxHp: Record<Kind, number>): Enemy[] {
-  const known = new Set(play.before.enemies.map((e) => e.id));
+/** 加上結算前看不到、但移動途中進入視野的單位。 */
+function withArrivals(play: Playback, side: Side, units: (Unit | Enemy)[], maxHp: Record<Kind, number>) {
+  const known = new Set(units.map((e) => e.id));
   const arrivals = play.events.flatMap((e): Enemy[] => {
-    if (e.type !== 'moved' || e.unit.side !== 'blue' || known.has(e.unit.id)) return [];
+    if (e.type !== 'moved' || e.unit.side !== side || known.has(e.unit.id)) return [];
     const at = e.steps.find((s) => s !== null);
     return at ? [{ id: e.unit.id, kind: e.unit.kind, hp: maxHp[e.unit.kind], at }] : [];
   });
-  return [...play.before.enemies, ...arrivals];
+  return [...units, ...arrivals];
 }
 
 /** 每個移動中單位目前的位置；`null` 表示此刻不在視野內。 */
@@ -507,6 +503,22 @@ function decorate(ctx: Ctx, map: MapInfo, at: Cell, terrain: (c: Cell) => Terrai
 export function neighbors([c, r]: Cell): Cell[] {
   const s = r & 1;
   return [[c - 1, r], [c + 1, r], [c - 1 + s, r - 1], [c + s, r - 1], [c - 1 + s, r + 1], [c + s, r + 1]];
+}
+
+/** 淡色加斜線：紅方往右上，藍方往右下，重疊時變成交叉線，不只靠顏色分辨。 */
+function drawOverlay(ctx: Ctx, [x, y]: [number, number], side: Side) {
+  hexPath(ctx, [x, y]);
+  ctx.fillStyle = side === 'red' ? 'rgba(169,47,36,.16)' : 'rgba(34,84,138,.18)';
+  ctx.fill();
+  const lean = side === 'red' ? -0.36 : 0.36;
+  ctx.strokeStyle = SIDE_COLOR[side];
+  ctx.lineWidth = 0.06;
+  ctx.beginPath();
+  for (const dx of [-0.42, 0, 0.42]) {
+    ctx.moveTo(x + dx - 0.36, y - lean);
+    ctx.lineTo(x + dx + 0.36, y + lean);
+  }
+  ctx.stroke();
 }
 
 function drawFort(ctx: Ctx, [x, y]: [number, number], level: number) {

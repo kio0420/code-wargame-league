@@ -35,7 +35,8 @@ header {
   padding: 8px 16px;
   border-bottom: 1px solid var(--line);
 }
-header button { margin-left: auto; }
+header > button, .links { margin-left: auto; }
+.links { display: flex; gap: 8px; }
 .lead { color: var(--soft); }
 .score { display: flex; flex-wrap: wrap; gap: 2px 14px; font-variant-numeric: tabular-nums; }
 .score .red::before, .score .blue::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 6px; background: var(--red); }
@@ -72,7 +73,7 @@ button {
   cursor: pointer;
 }
 footer button { white-space: nowrap; }
-button:hover:not(:disabled) { background: #46534b; }
+button:hover:not(:disabled, [aria-pressed='true']) { background: #46534b; }
 button:disabled { opacity: .45; cursor: default; }
 button[aria-pressed='true'] { background: var(--ink); color: #23291f; border-color: var(--ink); }
 button[aria-pressed='true'] small { color: #4d5145; }
@@ -92,10 +93,23 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .roster button { width: 100%; display: grid; grid-template-columns: 1fr auto; text-align: left; line-height: 1.35; }
 .roster small { grid-column: 1 / -1; }
 .turn { font-size: 14px; }
+.turn h2 + p { font-size: 16px; }
 .turn h3 { font-size: 14px; margin-top: 4px; color: var(--soft); }
 .good { color: #cfe3b4; }
 .bad { color: #ffb8a8; }
 .result h2 { font-size: 30px; }
+
+footer.player { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+footer.player > * { grid-column: 1 / -1; }
+footer.player button { grid-column: span 3; padding-inline: 4px; }
+footer.player .turns { grid-column: span 4; }
+footer.player p { flex: 1 0 100%; min-height: 0; overflow-wrap: anywhere; }
+.timeline { flex: 1 0 100%; display: grid; }
+.timeline canvas { height: 26px; cursor: default; }
+.timeline input { width: 100%; height: 28px; margin: 0; accent-color: var(--ink); }
+.menu { height: 100%; overflow-y: auto; padding: 24px 16px; display: grid; gap: 24px; align-content: start; justify-items: start; max-width: 640px; margin: 0 auto; }
+.menu section, .menu .kinds { width: 100%; }
+.menu input { max-width: 100%; min-height: 44px; font: inherit; }
 
 dialog { width: min(680px, calc(100vw - 24px)); max-height: calc(100% - 24px); padding: 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
 dialog::backdrop { background: rgba(0, 0, 0, .6); }

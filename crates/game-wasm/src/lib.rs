@@ -5,5 +5,6 @@ mod abi;
 mod api;
 mod path;
 mod practice;
+mod viewer;
 
 pub use api::Session;

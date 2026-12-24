@@ -56,17 +56,21 @@ export interface Unit {
   cut: number;
 }
 
-export type Enemy = Pick<Unit, 'id' | 'kind' | 'hp' | 'at'>;
+/** 看不到補給與受阻狀態的敵軍。全知視角會有完整資料。 */
+export type Enemy = Pick<Unit, 'id' | 'kind' | 'hp' | 'at'> & Partial<Unit>;
 
 export interface State {
   turn: number;
   scores: [number, number];
+  /** 紅軍。藍軍視角只有看得到的單位。 */
   units: Unit[];
+  /** 藍軍。 */
   enemies: Enemy[];
   cities: { at: Cell; owner: Side | null; visible: boolean }[];
   works: { at: Cell; fort: number; bridge: boolean }[];
   visible: Cell[];
-  supply: Cell[];
+  /** 依紅、藍排列；不知道的一方是空的。 */
+  supply: [Cell[], Cell[]];
   outcome: { winner: Side | null; by: 'headquarters' | 'score' | 'draw' } | null;
   hash: string;
 }
@@ -78,7 +82,7 @@ export interface UnitName {
 }
 
 export type GameEvent =
-  | { type: 'invalid'; unit: number; reason: string }
+  | { type: 'invalid'; unit: UnitName | null; reason: string }
   | { type: 'damaged'; attacker: UnitName | null; from: Cell | null; ranged: boolean; target: UnitName; at: Cell; amount: number }
   | { type: 'missed'; attacker: UnitName; from: Cell; ranged: boolean; at: Cell }
   | { type: 'destroyed'; unit: UnitName; at: Cell }
@@ -104,6 +108,36 @@ export interface Reach {
   path: Cell[];
   cost: number;
   crowded: boolean;
+}
+
+export type View = 'all' | Side;
+type Areas = [Cell[], Cell[]];
+
+export interface Frame {
+  state: State;
+  /** 這一回合發生的事。 */
+  events: GameEvent[];
+  overlays: { sight: Areas; threat: Areas; control: Areas };
+}
+
+export type Forfeit =
+  | 'out_of_fuel'
+  | 'crashed'
+  | 'stack_overflow'
+  | 'too_much_memory'
+  | 'bad_output'
+  | 'bad_deployment';
+
+export interface ReplayInfo {
+  id: string;
+  map: string;
+  info: MapInfo;
+  seed: string;
+  /** 索引 0 是開局。 */
+  turns: { scores: [number, number]; lost: [number, number]; captured: number }[];
+  forfeits: [Forfeit | null, Forfeit | null];
+  winner: Side | null;
+  outcome: State['outcome'];
 }
 
 interface Exports extends WebAssembly.Exports {
@@ -145,6 +179,13 @@ export class Engine {
   reach = (unit: number) => this.call<Reach[]>({ op: 'reach', unit });
   forecast = (unit: number, at: Cell) =>
     this.call<{ min: number; max: number; hp: number } | null>({ op: 'forecast', unit, at });
+  openReplay = (file: Uint8Array, maps: { id: string; map: string }[]) =>
+    this.call<ReplayInfo>({
+      op: 'open_replay',
+      file: Array.from(file, (b) => b.toString(16).padStart(2, '0')).join(''),
+      maps,
+    });
+  frame = (turn: number, view: View) => this.call<Frame>({ op: 'frame', turn, view });
   step = (orders: Order[]) =>
     this.call<{ state: State; events: GameEvent[] }>({ op: 'step', orders });
 }
