@@ -196,7 +196,7 @@ export function RankPage({ league, go }: Props) {
       <section>
         <Ranking day={day} rows={rows} go={go} />
         <p className="hint">實力由當天全部場次以 Bradley–Terry 模型估算，平均是 1500，差 400 分時強者約有 91% 的勝率。± 是 95% 的範圍。得分率把平手算半場。</p>
-        {day.excluded.length > 0 && <p className="hint">沒有通過檢查而未出賽：{day.excluded.join('、')}</p>}
+        {day.excluded.length > 0 && <p className="hint">沒有通過檢查或執行時間過長而未出賽：{day.excluded.join('、')}</p>}
         {day.void > 0 && <p className="hint">有 {day.void} 場因機器問題作廢，不列入計算。</p>}
       </section>
       <section>

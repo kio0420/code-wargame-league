@@ -201,6 +201,66 @@ fn slow_instructions_cost_more() {
     }
 }
 
+/// 讀取沒有快取的記憶體，或在大量函式之間跳躍，每個指令都要等主記憶體。
+#[test]
+fn waiting_for_memory_costs_more() {
+    // 每一格存著下一格的位址，順序打亂，而且每次讀取都跨過兩個快取行。
+    let memory = Bot {
+        memory: "(memory (export \"memory\") 512)",
+        extra: "(global $p (mut i32) (i32.const 131070))".into(),
+        init: "(local $i i32) (loop $l
+            (i32.store (i32.add (i32.const 131070) (i32.shl (local.get $i) (i32.const 6)))
+              (i32.add (i32.const 131070) (i32.shl (i32.and (i32.add (i32.mul (local.get $i)
+                (i32.const 1664525)) (i32.const 1013904223)) (i32.const 262143)) (i32.const 6))))
+            (br_if $l (i32.lt_u (local.tee $i (i32.add (local.get $i) (i32.const 1)))
+              (i32.const 262144)))) (i64.const 0)"
+            .into(),
+        turn: format!(
+            "(loop $l (global.set $p (global.get $p) {}) (br $l)) unreachable",
+            "(i32.load) ".repeat(1000)
+        ),
+        ..red()
+    };
+    let count = 32_768u64;
+    let functions: String = (0..count)
+        .map(|i| {
+            format!(
+                "(func (type $f) (i32.const {}))",
+                (i * 1_664_525 + 1_013_904_223) % count
+            )
+        })
+        .collect();
+    let list: String = (0..count).map(|i| format!("{i} ")).collect();
+    let calls = Bot {
+        extra: format!(
+            "(table {count} funcref) (elem (i32.const 0) func {list})
+             (global $p (mut i32) (i32.const 0))"
+        ),
+        turn: format!(
+            "(loop $l {} (br $l)) unreachable",
+            "(global.set $p (call_indirect (type $f) (global.get $p)))".repeat(500)
+        ),
+        ..red()
+    };
+    // 型別與函式要放在最前面，編號才會從 0 開始。
+    let calls = Bot {
+        extra: format!("(type $f (func (result i32))) {functions} {}", calls.extra),
+        ..calls
+    };
+    let sandbox = Sandbox::new().unwrap();
+    for bot in [memory, calls] {
+        let commander = sandbox.load(&bot.wasm()).unwrap();
+        let mut instance = sandbox.start(&commander).unwrap();
+        instance.init(&[]).unwrap();
+        let begun = Instant::now();
+        assert_eq!(instance.turn(&[]), Err(Failure::OutOfFuel.into()));
+        let took = begun.elapsed();
+        println!("一回合最久 {took:?}");
+        // 部署的 fuel 是一回合的 5 倍，也要遠低於 20 秒的緊急上限。
+        assert!(took < Duration::from_millis(2500), "花了 {took:?}");
+    }
+}
+
 /// 錯誤訊息會引用檔案內容，不能讓它操控終端機或偽裝文字。
 #[test]
 fn error_messages_cannot_carry_control_characters() {

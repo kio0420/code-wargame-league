@@ -64,7 +64,8 @@ class Conformance extends Commander {
     digests[4].ints(field, field.ownInfluence());
     digests[5].ints(field, field.enemyInfluence());
     d = digests[6];
-    for (let i = 0; i < turn.units.length; i++) {
+    // 每回合輪流檢查一半的單位，運算量才不會超過上限。
+    for (let i = turn.number & 1; i < turn.units.length; i += 2) {
       const unit = turn.units[i], paths = field.paths(unit);
       for (let c = 0; c < map.size; c++) {
         if (paths.cost(c) >= 0) { d.cell(field, c); d.add(paths.cost(c)); }

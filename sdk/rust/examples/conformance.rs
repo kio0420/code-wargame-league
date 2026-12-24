@@ -92,7 +92,8 @@ impl Strategy for Conformance {
         digest(&mut |d| d.grid(field.own_influence().iter()));
         digest(&mut |d| d.grid(field.enemy_influence().iter()));
         digest(&mut |d| {
-            for u in &turn.units {
+            // 每回合輪流檢查一半的單位，運算量才不會超過上限。
+            for u in turn.units.iter().skip(turn.turn as usize & 1).step_by(2) {
                 let paths = field.paths(u);
                 d.grid(paths.reached());
                 if let Some((cost, end)) = paths.approach(info.enemy_home) {

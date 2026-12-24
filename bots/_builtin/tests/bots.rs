@@ -31,7 +31,10 @@ fn committed_wasm_matches_the_source() {
             for (side, name) in names.iter().enumerate() {
                 let most = record.turns.iter().map(|t| t.fuel[side]).max().unwrap();
                 println!("{name}：每回合最多 {most} fuel");
-                assert!(most < TURN_FUEL / 2, "{name} 用了 {most} fuel，太接近上限");
+                assert!(
+                    most < TURN_FUEL * 3 / 5,
+                    "{name} 用了 {most} fuel，太接近上限"
+                );
             }
         }
     }
@@ -60,7 +63,7 @@ fn large_maps_stay_within_fuel() {
         assert_eq!(record.forfeits, [None, None], "{name}");
         let most = record.turns.iter().flat_map(|t| t.fuel).max().unwrap();
         println!("{name}：{most} fuel");
-        assert!(most < TURN_FUEL * 3 / 4, "{name} 用了 {most} fuel");
+        assert!(most < TURN_FUEL * 9 / 10, "{name} 用了 {most} fuel");
     }
 }
 

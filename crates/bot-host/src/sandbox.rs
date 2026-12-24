@@ -2,9 +2,9 @@ use std::{
     fmt,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use bot_abi::MAX_OUTPUT;
@@ -26,6 +26,7 @@ pub const MAX_TABLE_ELEMENTS: usize = 100_000;
 const MAX_STACK: usize = 512 * 1024;
 /// 單次呼叫的實際時間上限。正常的呼叫遠低於這個值，只作為緊急保護。
 const WALL_LIMIT: Duration = Duration::from_secs(20);
+const TIMED_OUT: &str = "超過實際時間上限";
 const TICK: Duration = Duration::from_millis(20);
 
 /// 指揮官自己造成的失敗。
@@ -106,6 +107,16 @@ fn costs() -> OperatorCost {
     cost.MemoryFill = 10;
     cost.MemoryCopy = 10;
     cost.MemoryInit = 10;
+    cost.CallIndirect = 10;
+    // 讀取沒有快取的位置要等主記憶體，比一般指令慢上百倍。但絕大多數讀取都有快取，收太高會
+    // 害正當的指揮官用完運算量，所以只收 3，剩下的由每日比賽的時間額度防範。
+    macro_rules! waits_for_memory {
+        ($($op:ident)*) => { $(cost.$op = 3;)* };
+    }
+    waits_for_memory!(
+        TableGet
+        I32Load I64Load F32Load F64Load I32Load8S I32Load8U I32Load16S I32Load16U I64Load8S I64Load8U I64Load16S I64Load16U I64Load32S I64Load32U V128Load V128Load8x8S V128Load8x8U V128Load16x4S V128Load16x4U V128Load32x2S V128Load32x2U V128Load8Splat V128Load16Splat V128Load32Splat V128Load64Splat V128Load32Zero V128Load64Zero V128Load8Lane V128Load16Lane V128Load32Lane V128Load64Lane
+    );
     cost
 }
 
@@ -227,11 +238,18 @@ impl Sandbox {
         if module.resources_required().num_tables > MAX_TABLES {
             return Err(Failure::TooManyTables);
         }
-        Ok(Commander { module })
+        Ok(Commander {
+            module,
+            usage: Arc::default(),
+        })
     }
 
     /// 為一場對戰建立全新的執行個體，並執行它的啟動函式。
     pub fn start(&self, commander: &Commander) -> Result<Instance, CallError> {
+        commander.usage.measure(|| self.instantiate(commander))
+    }
+
+    fn instantiate(&self, commander: &Commander) -> Result<Instance, CallError> {
         let mut store = Store::new(&self.engine, Limits::default());
         store.limiter(|limits| limits);
         store.set_fuel(INIT_FUEL).map_err(infra)?;
@@ -255,6 +273,7 @@ impl Sandbox {
             memory,
             store,
             wall_ticks: self.wall_ticks,
+            usage: commander.usage.clone(),
         })
     }
 }
@@ -268,6 +287,38 @@ impl Drop for Sandbox {
 /// 編譯好的指揮官。可重複使用，本身不含任何執行狀態。
 pub struct Commander {
     module: Module,
+    usage: Arc<Usage>,
+}
+
+impl Commander {
+    /// 到目前為止所有對戰實際花掉的執行時間。每次執行都不同，不可以影響勝負。
+    pub fn time_spent(&self) -> Duration {
+        Duration::from_nanos(self.usage.nanos.load(Ordering::Relaxed))
+    }
+
+    /// 超過實際時間上限而讓對戰作廢的次數。
+    pub fn timeouts(&self) -> u32 {
+        self.usage.timeouts.load(Ordering::Relaxed)
+    }
+}
+
+#[derive(Default)]
+struct Usage {
+    nanos: AtomicU64,
+    timeouts: AtomicU32,
+}
+
+impl Usage {
+    fn measure<T>(&self, f: impl FnOnce() -> Result<T, CallError>) -> Result<T, CallError> {
+        let begun = Instant::now();
+        let result = f();
+        let nanos = begun.elapsed().as_nanos() as u64;
+        self.nanos.fetch_add(nanos, Ordering::Relaxed);
+        if matches!(&result, Err(CallError::Infra(why)) if why.0 == TIMED_OUT) {
+            self.timeouts.fetch_add(1, Ordering::Relaxed);
+        }
+        result
+    }
 }
 
 /// 一場對戰中的指揮官。每場都是新的，所以記憶體不會帶到下一場。
@@ -278,6 +329,7 @@ pub struct Instance {
     init: TypedFunc<(u32, u32), u64>,
     turn: TypedFunc<(u32, u32), u64>,
     wall_ticks: u64,
+    usage: Arc<Usage>,
 }
 
 impl Instance {
@@ -303,6 +355,11 @@ impl Instance {
     }
 
     fn call(&mut self, f: TypedFunc<(u32, u32), u64>, input: &[u8]) -> Result<Vec<u8>, CallError> {
+        let usage = self.usage.clone();
+        usage.measure(|| self.run(f, input))
+    }
+
+    fn run(&mut self, f: TypedFunc<(u32, u32), u64>, input: &[u8]) -> Result<Vec<u8>, CallError> {
         let length = u32::try_from(input.len()).map_err(infra)?;
         self.store.set_epoch_deadline(self.wall_ticks);
         let at = self
@@ -337,7 +394,7 @@ fn classify(e: &wasmtime::Error) -> CallError {
     match e.downcast_ref::<Trap>() {
         Some(Trap::OutOfFuel) => Failure::OutOfFuel.into(),
         Some(Trap::StackOverflow) => Failure::StackOverflow.into(),
-        Some(Trap::Interrupt) => infra("超過實際時間上限"),
+        Some(Trap::Interrupt) => infra(TIMED_OUT),
         Some(
             trap @ (Trap::MemoryOutOfBounds
             | Trap::TableOutOfBounds

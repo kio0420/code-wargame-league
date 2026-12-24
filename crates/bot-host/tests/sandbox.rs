@@ -311,4 +311,7 @@ fn running_out_of_time_is_not_a_loss() {
     let [r, b] = [&bot, &blue()].map(|b| sandbox.load(&b.wasm()).unwrap());
     let result = play(&sandbox, &map(), [&r, &b], 1);
     assert!(matches!(result, Err(PlayError::Infra(_))), "{result:?}");
+    // 但要知道是誰造成的，才能處理一再發生的人。
+    assert_eq!((r.timeouts(), b.timeouts()), (1, 0));
+    assert!(!r.time_spent().is_zero());
 }

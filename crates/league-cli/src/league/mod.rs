@@ -6,8 +6,11 @@ mod rating;
 mod schedule;
 
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
+    sync::Mutex,
+    time::Duration,
 };
 
 use bot_host::{Commander, PlayError, Sandbox, play as fight};
@@ -29,6 +32,8 @@ use schedule::{Match, Seeds, tournament};
 const BUILTIN_PREFIX: &str = "builtin--";
 /// 機器造成的問題最多重跑幾次。
 const ATTEMPTS: usize = 3;
+/// 所有人合計能用的執行時間，再乘上處理器核心數。要遠低於 `league.yml` 的工作時限。
+const DAILY_TIME: Duration = Duration::from_secs(3 * 60 * 60);
 /// 作廢場次超過這個百分比時，整天不公布。
 const MAX_VOID_PERCENT: usize = 5;
 const MAX_ENTRANTS_FILE: usize = 64 * 1024;
@@ -79,7 +84,7 @@ struct Day {
     commit: String,
     engine: u32,
     players: Vec<Player>,
-    /// 沒有通過檢查而沒出賽的資料夾。
+    /// 沒有通過檢查，或執行時間過長而沒出賽的資料夾。
     excluded: Vec<String>,
     /// 因機器問題作廢的場數。
     void: usize,
@@ -188,16 +193,114 @@ pub fn play(date: &str, out: &Path) -> Result<(), String> {
         commanders.push(sandbox.load(b.wasm).map_err(|e| e.to_string())?);
     }
 
-    let replays = out.join("replays");
-    fs::create_dir_all(&replays).map_err(|e| format!("無法建立資料夾：{e}"))?;
-    write(&out.join("entrants.json"), &ids)?;
-    let one = |m: &Match| -> Result<schedule::Winner, String> {
-        let map = &event.maps[m.map].1;
-        let bots = m.sides.map(|i| &commanders[i]);
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
+    let field = Field {
+        sandbox: &sandbox,
+        maps: &event.maps,
+        seeds: event.seeds(),
+        budget: DAILY_TIME * cores / ids.len() as u32,
+    };
+    let (played, total) = field.compete(ids, commanders, &out.join("replays"))?;
+    write(&out.join("entrants.json"), &played)?;
+    println!("{} 支指揮官，共 {total} 場", played.len());
+    Ok(())
+}
+
+struct Field<'a> {
+    sandbox: &'a Sandbox,
+    maps: &'a [(&'static str, Map)],
+    seeds: Seeds,
+    /// 每位參賽者一天能用的執行時間。
+    budget: Duration,
+}
+
+impl Field<'_> {
+    /// 打完整個賽事，回傳實際出賽的名單與場數。
+    ///
+    /// fuel 已經讓每場都很快，這裡防範的是還沒發現的慢指令：任何人超過時間額度就取消當天資格，
+    /// 其他人重排賽程，已經打過的場次直接沿用，所以沒有人能拖垮整天的比賽。
+    fn compete(
+        &self,
+        mut ids: Vec<String>,
+        mut commanders: Vec<Commander>,
+        replays: &Path,
+    ) -> Result<(Vec<String>, usize), String> {
+        // 內建對手一定要出賽，所以不受限制。
+        let too_slow = |id: &str, c: &Commander| {
+            let limited = !id.starts_with(BUILTIN_PREFIX);
+            limited && (c.time_spent() > self.budget || c.timeouts() >= ATTEMPTS as u32)
+        };
+        let work = replays.with_extension("tmp");
+        for folder in [replays, &work] {
+            fs::create_dir_all(folder).map_err(|e| format!("無法建立資料夾：{e}"))?;
+        }
+        let done = Mutex::new(HashMap::new());
+        loop {
+            let one = |m: &Match| -> Result<(Match, PathBuf, schedule::Winner), String> {
+                let [red, blue] = m.sides.map(|i| &*ids[i]);
+                // 帳號只含英數與連字號，可以當檔名。
+                let file = work.join(format!("{red}_{blue}_{}_{}.cwr", m.map, m.seed));
+                let lock = || done.lock().map_err(|_| "對戰執行緒當掉");
+                if let Some(&winner) = lock()?.get(&file) {
+                    return Ok((*m, file, winner));
+                }
+                let mut winner = None;
+                if !m.sides.iter().any(|&i| too_slow(&ids[i], &commanders[i])) {
+                    winner = self.fight(m, m.sides.map(|i| &commanders[i]), &file)?;
+                    lock()?.insert(file.clone(), winner);
+                }
+                Ok((*m, file, winner))
+            };
+            let mut all = vec![];
+            tournament(&ids, self.maps.len(), &self.seeds, |matches| {
+                if ids.iter().zip(&commanders).any(|(id, c)| too_slow(id, c)) {
+                    // 反正要重排，剩下的不必打。
+                    return Ok(vec![None; matches.len()]);
+                }
+                let results = parallel::map(matches, one)?;
+                let results: Vec<_> = results.into_iter().collect::<Result<_, String>>()?;
+                let winners = results.iter().map(|r| r.2).collect();
+                all.extend(results);
+                Ok(winners)
+            })?;
+
+            let slow: Vec<bool> = ids
+                .iter()
+                .zip(&commanders)
+                .map(|(id, c)| too_slow(id, c))
+                .collect();
+            if slow.contains(&true) {
+                for (id, _) in ids.iter().zip(&slow).filter(|(_, slow)| **slow) {
+                    println!("{id} 執行時間過長，取消今天的資格");
+                }
+                let mut keep = slow.iter().map(|slow| !slow);
+                ids.retain(|_| keep.next().unwrap_or(false));
+                let mut keep = slow.iter().map(|slow| !slow);
+                commanders.retain(|_| keep.next().unwrap_or(false));
+                continue;
+            }
+            for (m, file, winner) in &all {
+                if winner.is_some() {
+                    fs::rename(file, replays.join(format!("{}.cwr", m.number)))
+                        .map_err(|e| format!("無法寫入重播：{e}"))?;
+                }
+            }
+            fs::remove_dir_all(&work).map_err(|e| format!("無法清除暫存檔：{e}"))?;
+            return Ok((ids, all.len()));
+        }
+    }
+
+    fn fight(
+        &self,
+        m: &Match,
+        bots: [&Commander; 2],
+        file: &Path,
+    ) -> Result<schedule::Winner, String> {
+        let map = &self.maps[m.map].1;
         for _ in 0..ATTEMPTS {
-            match fight(&sandbox, map, bots, m.seed.into()) {
+            match fight(self.sandbox, map, bots, m.seed.into()) {
                 Ok(record) => {
-                    recording::save(&replays.join(format!("{}.cwr", m.number)), map, &record)?;
+                    recording::save(file, map, &record)?;
                     return Ok(Some(record.winner));
                 }
                 Err(PlayError::Infra(why)) => println!("第 {} 場作廢重跑：{}", m.number, why.0),
@@ -205,14 +308,7 @@ pub fn play(date: &str, out: &Path) -> Result<(), String> {
             }
         }
         Ok(None)
-    };
-    let mut total = 0;
-    tournament(&ids, event.maps.len(), &event.seeds(), |matches| {
-        total += matches.len();
-        parallel::map(matches, one)?.into_iter().collect()
-    })?;
-    println!("{} 支指揮官，共 {total} 場", ids.len());
-    Ok(())
+    }
 }
 
 /// 由 `input` 的重播重算結果，把網站資料寫進 `site`。`past` 是這一季之前的每日結果。
@@ -433,4 +529,63 @@ fn print_ranking(day: &Day) {
 fn write(path: &Path, value: &impl Serialize) -> Result<(), String> {
     let text = serde_json::to_string(value).map_err(|e| e.to_string())?;
     fs::write(path, text).map_err(|e| format!("無法寫入 {}：{e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 每回合都用光 fuel 的指揮官。
+    const SLOW: &str = r#"(module (memory (export "memory") 1)
+        (func (export "alloc") (param i32) (result i32) (i32.const 0))
+        (func (export "init") (param i32 i32) (result i64) (loop $l (br $l)) unreachable)
+        (func (export "turn") (param i32 i32) (result i64) (i64.const 0)))"#;
+
+    #[test]
+    fn slow_commanders_cannot_hold_up_the_day() {
+        let sandbox = Sandbox::new().unwrap();
+        let maps: Vec<_> = MAPS
+            .iter()
+            .map(|m| (m.1, Map::parse(m.2).unwrap()))
+            .collect();
+        let run = |names: &[&str], budget| {
+            let out = std::env::temp_dir().join(format!(
+                "compete-{}-{}",
+                std::process::id(),
+                names.len()
+            ));
+            let _ = fs::remove_dir_all(&out);
+            let load = |name: &&str| {
+                let builtin = name.strip_prefix(BUILTIN_PREFIX);
+                match BUILTIN.iter().find(|b| Some(b.name) == builtin) {
+                    Some(b) => sandbox.load(b.wasm).unwrap(),
+                    None => sandbox.load(&wat::parse_str(SLOW).unwrap()).unwrap(),
+                }
+            };
+            let field = Field {
+                sandbox: &sandbox,
+                maps: &maps,
+                seeds: Seeds::new("abc", "s0-2027-01-31"),
+                budget,
+            };
+            let ids = names.iter().map(|n| n.to_string()).collect();
+            let played = field
+                .compete(ids, names.iter().map(load).collect(), &out)
+                .unwrap();
+            let files: Vec<Vec<u8>> = (0..played.1)
+                .map(|n| fs::read(out.join(format!("{n}.cwr"))).unwrap())
+                .collect();
+            assert_eq!(fs::read_dir(&out).unwrap().count(), files.len());
+            assert!(!out.with_extension("tmp").exists());
+            fs::remove_dir_all(&out).unwrap();
+            (played.0, files)
+        };
+        let builtin = ["builtin--recruit", "builtin--charge"];
+        let all = ["slow", builtin[0], builtin[1]];
+        // 額度足夠時照常判負；超過就取消資格，其他人的結果和它沒參賽時完全相同。
+        let (ids, files) = run(&all, Duration::from_secs(3600));
+        assert_eq!((ids.len(), files.len()), (3, 24));
+        let clean = run(&builtin, Duration::from_secs(3600));
+        assert_eq!(run(&all, Duration::from_millis(1)), clean);
+    }
 }
